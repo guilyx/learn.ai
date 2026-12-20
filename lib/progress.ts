@@ -1,0 +1,141 @@
+"use client";
+
+/**
+ * Learner progress, stored in localStorage for now.
+ *
+ * Everything goes through this module so that swapping localStorage for the
+ * database (once accounts exist) only touches this file: keep the same hooks,
+ * sync to /api/progress behind them.
+ */
+
+import { useSyncExternalStore } from "react";
+import type { Level } from "@/content/curriculum";
+
+export interface ProgressState {
+  v: 1;
+  level: Level | null;
+  /** lessonId → completion timestamp */
+  completed: Record<string, number>;
+  /** Where the learner was last, for "continue where you left off". */
+  last: { id: string; step: number; at: number } | null;
+}
+
+const KEY = "learnai:progress:v1";
+const EMPTY: ProgressState = { v: 1, level: null, completed: {}, last: null };
+
+let state: ProgressState = EMPTY;
+let loaded = false;
+const listeners = new Set<() => void>();
+
+function load() {
+  if (loaded || typeof window === "undefined") return;
+  loaded = true;
+  try {
+    const raw = window.localStorage.getItem(KEY);
+    if (raw) state = { ...EMPTY, ...JSON.parse(raw) };
+  } catch {
+    state = EMPTY;
+  }
+  window.addEventListener("storage", (e) => {
+    if (e.key !== KEY) return;
+    loaded = false;
+    load();
+    emit();
+  });
+}
+
+function emit() {
+  listeners.forEach((l) => l());
+}
+
+function update(fn: (s: ProgressState) => ProgressState) {
+  load();
+  state = fn(state);
+  try {
+    window.localStorage.setItem(KEY, JSON.stringify(state));
+  } catch {
+    /* private mode / quota — progress just won't persist */
+  }
+  emit();
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+const getSnapshot = () => {
+  load();
+  return state;
+};
+const getServerSnapshot = () => EMPTY;
+
+export function useProgress() {
+  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+}
+
+const noopSubscribe = () => () => {};
+/** False during SSR + hydration, true after. Use to avoid flashing default state. */
+export function useHydrated() {
+  return useSyncExternalStore(
+    noopSubscribe,
+    () => true,
+    () => false,
+  );
+}
+
+export function useLevel(): { level: Level; chosen: boolean } {
+  const p = useProgress();
+  return { level: p.level ?? "explorer", chosen: p.level !== null };
+}
+
+export const progress = {
+  setLevel(level: Level) {
+    update((s) => ({ ...s, level }));
+  },
+  complete(id: string) {
+    update((s) => ({ ...s, completed: { ...s.completed, [id]: s.completed[id] ?? Date.now() } }));
+  },
+  uncomplete(id: string) {
+    update((s) => {
+      const completed = { ...s.completed };
+      delete completed[id];
+      return { ...s, completed };
+    });
+  },
+  visit(id: string, step: number) {
+    update((s) => ({ ...s, last: { id, step, at: Date.now() } }));
+  },
+  reset() {
+    update(() => EMPTY);
+  },
+};
+
+/* ── saved code (kept out of the main blob so it can grow) ── */
+
+const codeKey = (k: string) => `learnai:code:${k}`;
+
+export function loadCode(key: string): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(codeKey(key));
+  } catch {
+    return null;
+  }
+}
+
+export function saveCode(key: string, code: string | null) {
+  try {
+    if (code === null) window.localStorage.removeItem(codeKey(key));
+    else window.localStorage.setItem(codeKey(key), code);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Small stable hash for keying code cells by their starting contents. */
+export function hash(s: string) {
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}
