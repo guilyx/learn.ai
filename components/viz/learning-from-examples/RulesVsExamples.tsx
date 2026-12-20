@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { LayoutGroup, motion } from "motion/react";
 import { Segmented, VizFrame } from "@/components/viz/kit";
-import { C } from "@/lib/palette";
+import { C, withAlpha } from "@/lib/palette";
 
 /** The flip at the heart of ML: data + answers in, rules out. */
 
@@ -23,7 +23,7 @@ function Chip({ id }: { id: ChipId }) {
       layoutId={id}
       transition={{ type: "spring", stiffness: 260, damping: 28 }}
       className="flex items-center gap-2.5 rounded-2xl border bg-surface-2 px-3.5 py-2.5"
-      style={{ borderColor: `${c.color}55` }}
+      style={{ borderColor: withAlpha(c.color, 0.35) }}
     >
       <span className="size-2.5 rounded-full" style={{ background: c.color }} />
       <span>

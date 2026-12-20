@@ -9,6 +9,7 @@
  */
 
 import { createContext, useContext, useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { currentTheme } from "@/lib/palette";
 
 export type PyStatus = "cold" | "loading" | "ready" | "running" | "error";
 
@@ -119,7 +120,7 @@ class PyRuntime {
     if (this.status === "cold") this.set("loading", "Starting Python…");
     const job = this.queue.then(() => {
       this.set("running");
-      return this.send({ type: "run", namespace, setup, code }, onOutput);
+      return this.send({ type: "run", namespace, setup, code, theme: currentTheme() }, onOutput);
     });
     this.queue = job.catch(() => undefined);
     return job;

@@ -4,6 +4,7 @@ import { useState } from "react";
 import clsx from "clsx";
 import { Legend, Segmented, VizButton, VizFrame } from "@/components/viz/kit";
 import { C, mix } from "@/lib/palette";
+import { useTheme } from "@/lib/use-theme";
 import { K, Q, QKV_TOKENS, QK_DIMS, V, V_DIMS, attentionRow } from "./data";
 import { readableOn } from "./readable";
 
@@ -23,6 +24,7 @@ const STAGES = [
 const fmt = (v: number, dp = 2) => (Math.abs(v - Math.round(v)) < 1e-9 ? String(Math.round(v)) : v.toFixed(dp));
 
 function Vec({ v, color, dim, dp = 0, label }: { v: number[]; color: string; dim?: boolean; dp?: number; label?: string }) {
+  const theme = useTheme();
   const max = 2;
   return (
     <span className={clsx("inline-flex gap-0.5 transition-opacity", dim && "opacity-25")} aria-label={label}>
@@ -32,7 +34,7 @@ function Vec({ v, color, dim, dp = 0, label }: { v: number[]; color: string; dim
           <span
             key={i}
             className="grid h-6 w-[26px] place-items-center rounded-[5px] font-mono text-[11px] tabular-nums"
-            style={{ background: bg, color: readableOn(bg) }}
+            style={{ background: bg, color: readableOn(bg, theme) }}
           >
             {fmt(x, dp)}
           </span>
@@ -55,6 +57,7 @@ function DimHeader({ dims }: { dims: string[] }) {
 }
 
 export function QKVStepper({ initialQuery = 3, initialStage = 0 }: { initialQuery?: number; initialStage?: number }) {
+  const theme = useTheme();
   const [qi, setQi] = useState(Number(initialQuery));
   const [stage, setStage] = useState(Number(initialStage));
   const row = attentionRow(qi);
@@ -215,7 +218,7 @@ export function QKVStepper({ initialQuery = 3, initialStage = 0 }: { initialQuer
                     y={topPad + i * ch + ch / 2 + 5}
                     textAnchor="middle"
                     fontSize={16}
-                    fill={w > 0.3 ? readableOn(mix(C.grad, 0.06 + 0.9 * w)) : C.ink2}
+                    fill={w > 0.3 ? readableOn(mix(C.grad, 0.06 + 0.9 * w), theme) : C.ink2}
                     fontFamily="var(--font-geist-mono), monospace"
                   >
                     {Math.round(w * 100)}%

@@ -15,6 +15,7 @@ import {
   usePrefersReducedMotion,
 } from "@/components/viz/kit";
 import { C, mix } from "@/lib/palette";
+import { useTheme } from "@/lib/use-theme";
 import { brightSquare, conv2d, fmtNum, grey, inkOn, maxAbs, noisySquare, readableOn, smiley, type Grid } from "./images";
 
 /**
@@ -97,6 +98,7 @@ function signed(v: number, scale: number) {
 }
 
 export function ConvolutionLab({ kernel: kernelInit = "vertical", image: imageInit = "square" }: { kernel?: KernelId; image?: ImageId }) {
+  const theme = useTheme();
   const [kid, setKid] = useState<KernelId>(kernelInit in CAPTIONS ? kernelInit : "vertical");
   const [kernel, setKernel] = useState<Grid>(kid === "custom" ? IDENTITY : PRESETS[kid as Exclude<KernelId, "custom">]);
   const [imgId, setImgId] = useState<ImageId>(imageInit in IMAGES ? imageInit : "square");
@@ -318,7 +320,7 @@ export function ConvolutionLab({ kernel: kernelInit = "vertical", image: imageIn
                     stroke={on ? C.ink : C.line}
                     strokeWidth={on ? 2 : 1}
                   />
-                  <text x={K_X + (j + 0.5) * KCELL} y={K_Y + (i + 0.5) * KCELL + 4} textAnchor="middle" fontSize={11} fontWeight={600} fill={readableOn(signed(w, kScale))} fontFamily={MONO}>
+                  <text x={K_X + (j + 0.5) * KCELL} y={K_Y + (i + 0.5) * KCELL + 4} textAnchor="middle" fontSize={11} fontWeight={600} fill={readableOn(signed(w, kScale), theme)} fontFamily={MONO}>
                     {w2s(w)}
                   </text>
                 </g>
@@ -353,7 +355,7 @@ export function ConvolutionLab({ kernel: kernelInit = "vertical", image: imageIn
                 style={playing && fast ? undefined : { animation: "convlab-pop 260ms both", animationDelay: `${(i * 3 + j) * 35}ms` }}
               >
                 <rect x={PROD_X + j * SCELL + 1} y={STRIP_Y + i * SCELL + 1} width={SCELL - 2} height={SCELL - 2} rx={5} fill={signed(v, kScale)} />
-                <text x={PROD_X + (j + 0.5) * SCELL} y={STRIP_Y + (i + 0.5) * SCELL + 4} textAnchor="middle" fontSize={10.5} fontWeight={600} fill={readableOn(signed(v, kScale))} fontFamily={MONO}>
+                <text x={PROD_X + (j + 0.5) * SCELL} y={STRIP_Y + (i + 0.5) * SCELL + 4} textAnchor="middle" fontSize={10.5} fontWeight={600} fill={readableOn(signed(v, kScale), theme)} fontFamily={MONO}>
                   {fmtNum(v, 2)}
                 </text>
               </g>

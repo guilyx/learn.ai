@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createMLP, predict, trainEpoch, accuracy, type MLP } from "@/lib/nn";
 import { circles, moons, xor, spiral, type Pt } from "@/lib/data";
-import { C } from "@/lib/palette";
+import { C, hexOf, rgbOf } from "@/lib/palette";
 
 /**
  * A real neural network, training live on the landing page.
@@ -18,12 +18,6 @@ const SETS: { name: string; make: () => Pt[]; sizes: number[]; lr: number; epoch
   { name: "spiral", make: () => spiral(180, 11, 0.03, 1.25), sizes: [2, 16, 16, 1], lr: 0.18, epochs: 650 },
 ];
 
-function hexRgb(hex: string) {
-  const n = parseInt(hex.slice(1), 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
-const A = hexRgb(C.a);
-const B = hexRgb(C.b);
 
 export function HeroNet() {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -75,6 +69,9 @@ export function HeroNet() {
     const toPx = (v: number) => ((v + 1.15) / 2.3) * size;
 
     const draw = () => {
+      // Resolve theme colours each frame (canvas can't read CSS variables).
+      const A = rgbOf(C.a);
+      const B = rgbOf(C.b);
       // probability field
       for (let j = 0; j <= RES; j++)
         for (let i = 0; i <= RES; i++) {
@@ -98,7 +95,7 @@ export function HeroNet() {
       ctx.drawImage(field, 0, 0, size, size);
 
       // decision boundary (marching squares on p = 0.5)
-      ctx.strokeStyle = C.signal;
+      ctx.strokeStyle = hexOf(C.signal);
       ctx.globalAlpha = 0.9 * fade;
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -136,10 +133,10 @@ export function HeroNet() {
       for (const p of data) {
         ctx.beginPath();
         ctx.arc(toPx(p.x), toPx(-p.y), 3.4, 0, Math.PI * 2);
-        ctx.fillStyle = p.label ? C.b : C.a;
+        ctx.fillStyle = hexOf(p.label ? C.b : C.a);
         ctx.fill();
         ctx.lineWidth = 1.5;
-        ctx.strokeStyle = C.bg;
+        ctx.strokeStyle = hexOf(C.bg);
         ctx.stroke();
       }
       ctx.globalAlpha = 1;

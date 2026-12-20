@@ -1,7 +1,9 @@
 import { ImageResponse } from "next/og";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { C } from "@/lib/palette";
+import { HEX } from "@/lib/palette";
+
+const C = HEX.light;
 
 export const alt = "learn.ai — understand AI by seeing it";
 export const size = { width: 1200, height: 630 };

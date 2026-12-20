@@ -8,24 +8,28 @@ import rehypeKatex from "rehype-katex";
 import rehypeShiki from "@shikijs/rehype";
 import type { MDXContent } from "mdx/types";
 import remarkLesson from "./remark-lesson.mjs";
-import { CODE } from "../palette";
+import { HEX } from "../palette";
 
-/** Shiki theme in the learn.ai palette (also mirrored in the live editor). */
-const learnTheme = {
-  name: "learn-ai",
-  type: "light" as const,
-  colors: { "editor.background": "#00000000", "editor.foreground": CODE.fg },
-  tokenColors: [
-    { scope: ["comment", "punctuation.definition.comment"], settings: { foreground: CODE.comment, fontStyle: "italic" } },
-    { scope: ["keyword", "storage", "storage.type", "keyword.operator.logical"], settings: { foreground: CODE.keyword } },
-    { scope: ["string", "string.quoted"], settings: { foreground: CODE.string } },
-    { scope: ["constant.numeric", "constant.language"], settings: { foreground: CODE.number } },
-    { scope: ["entity.name.function", "support.function", "meta.function-call.generic"], settings: { foreground: CODE.fn } },
-    { scope: ["support.type", "entity.name.type", "entity.name.class", "support.class"], settings: { foreground: CODE.builtin } },
-    { scope: ["punctuation", "keyword.operator"], settings: { foreground: CODE.punct } },
-    { scope: ["variable.parameter"], settings: { foreground: CODE.fg } },
-  ],
-};
+/** Shiki themes in the learn.ai palettes (mirrored by the live editor through --code-* variables). */
+function shikiTheme(name: string, type: "light" | "dark", P: (typeof HEX)["light"] | (typeof HEX)["dark"]) {
+  return {
+    name,
+    type,
+    colors: { "editor.background": "#00000000", "editor.foreground": P.codeFg },
+    tokenColors: [
+      { scope: ["comment", "punctuation.definition.comment"], settings: { foreground: P.codeComment, fontStyle: "italic" } },
+      { scope: ["keyword", "storage", "storage.type", "keyword.operator.logical"], settings: { foreground: P.codeKeyword } },
+      { scope: ["string", "string.quoted"], settings: { foreground: P.codeString } },
+      { scope: ["constant.numeric", "constant.language"], settings: { foreground: P.codeNumber } },
+      { scope: ["entity.name.function", "support.function", "meta.function-call.generic"], settings: { foreground: P.codeFn } },
+      { scope: ["support.type", "entity.name.type", "entity.name.class", "support.class"], settings: { foreground: P.codeBuiltin } },
+      { scope: ["punctuation", "keyword.operator"], settings: { foreground: P.codePunct } },
+      { scope: ["variable.parameter"], settings: { foreground: P.codeFg } },
+    ],
+  };
+}
+const lightTheme = shikiTheme("learn-ai-chart", "light", HEX.light);
+const darkTheme = shikiTheme("learn-ai-night", "dark", HEX.dark);
 
 export interface CompiledLesson {
   Content: MDXContent;
@@ -39,7 +43,7 @@ export async function compileLesson(source: string): Promise<CompiledLesson> {
     remarkPlugins: [remarkGfm, remarkMath, remarkLesson],
     rehypePlugins: [
       [rehypeKatex, { strict: "ignore" }],
-      [rehypeShiki, { theme: learnTheme, defaultLanguage: "text", fallbackLanguage: "text" }],
+      [rehypeShiki, { themes: { light: lightTheme, dark: darkTheme }, defaultColor: "light", defaultLanguage: "text", fallbackLanguage: "text" }],
     ],
   });
   const mod = await run(file, { ...runtime, baseUrl: import.meta.url });

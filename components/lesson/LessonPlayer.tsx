@@ -7,6 +7,7 @@ import { LessonContext, type LessonCtx } from "./context";
 import { PythonProvider } from "@/components/code/python";
 import { LessonComplete } from "./LessonComplete";
 import { LevelSwitcher } from "@/components/site/LevelSwitcher";
+import { ThemeToggle } from "@/components/site/ThemeToggle";
 import { progress } from "@/lib/progress";
 
 export interface PlayerProps {
@@ -156,6 +157,7 @@ export function LessonPlayer({ lessonId, chapter, lesson, steps, setup, next, ch
                 </p>
                 <p className="truncate text-sm font-medium text-ink">{lesson.title}</p>
               </div>
+              <ThemeToggle className="hidden sm:grid" />
               <LevelSwitcher compact />
             </div>
             {/* progress segments */}

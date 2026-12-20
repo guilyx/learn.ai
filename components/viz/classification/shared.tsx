@@ -12,17 +12,8 @@ import type { Scale } from "@/components/viz/kit";
 
 export const sigmoid = (z: number) => 1 / (1 + Math.exp(-z));
 
-function rgb(hex: string) {
-  const n = parseInt(hex.slice(1), 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
-const A = rgb(C.a);
-const B = rgb(C.b);
-
-/** Colour for "probability of class B" p: class A colour at 0, class B colour at 1. */
 export function probColor(p: number) {
-  const m = (i: number) => Math.round(A[i] + (B[i] - A[i]) * p);
-  return `rgb(${m(0)}, ${m(1)}, ${m(2)})`;
+  return `color-mix(in oklab, ${C.b} ${Math.round(Math.max(0, Math.min(1, p)) * 1000) / 10}%, ${C.a})`;
 }
 /** Background opacity: faint when unsure, stronger when confident. */
 export const probAlpha = (p: number, base = 0.05, extra = 0.22) => base + extra * Math.abs(2 * p - 1);

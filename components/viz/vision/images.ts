@@ -5,7 +5,7 @@
  */
 
 import { rng, gaussian } from "@/lib/data";
-import { C } from "@/lib/palette";
+import { C, HEX, readableOn as readableOnPalette, type Theme } from "@/lib/palette";
 
 export type Grid = number[][];
 export type RGB = [number, number, number];
@@ -121,15 +121,13 @@ export function grey(v: number) {
   return `#${h}${h}${h}`;
 }
 
-const luminance = (hex: string) => {
-  const n = parseInt(hex.slice(1), 16);
-  return 0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255);
-};
-/** The darker and lighter of the theme's ink and background, whichever theme is active. */
-const [DARK_INK, LIGHT_INK] = luminance(C.ink) < luminance(C.bg) ? [C.ink, C.bg] : [C.bg, C.ink];
-
-/** Text colour that reads on top of a true-grey pixel (0–255). */
+/**
+ * Text on a true-grey pixel (0–255). Pixels are data, not theme, so this uses fixed
+ * dark and light inks from the palette rather than the active theme.
+ */
+const DARK_INK = HEX.light.ink;
+const LIGHT_INK = HEX.light.bg;
 export const inkOn = (v: number) => (v > 140 ? DARK_INK : LIGHT_INK);
 
-/** Text colour that reads on top of any opaque hex fill. */
-export const readableOn = (hex: string) => (luminance(hex) > 150 ? DARK_INK : LIGHT_INK);
+/** Text colour that reads on a themed fill (tokens or mix() strings). */
+export const readableOn = (fill: string, theme: Theme = "light") => readableOnPalette(fill, theme);

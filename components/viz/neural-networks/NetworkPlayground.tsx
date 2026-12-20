@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Readout, Segmented, Slider, VizButton, VizFrame } from "@/components/viz/kit";
-import { C, mix } from "@/lib/palette";
+import { C, mix, hexOf, rgbOf, rgbaOf } from "@/lib/palette";
+import { useTheme } from "@/lib/use-theme";
 import { accuracy, createMLP, predict, trainEpoch, type Activation, type MLP } from "@/lib/nn";
 import { circles, moons, spiral, xor, type Pt } from "@/lib/data";
 
@@ -27,13 +28,10 @@ const DOM = 1.25;
 const RES = 50;
 const EPOCHS_PER_FRAME = 2;
 
-function rgb(hex: string) {
-  const n = parseInt(hex.slice(1), 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
-const RA = rgb(C.a);
-const RB = rgb(C.b);
-const RS = rgb(C.surface);
+// Field colours for the active theme, refreshed at every draw (canvas can't read CSS variables).
+let RA = [0, 0, 0];
+let RB = [0, 0, 0];
+let RS = [0, 0, 0];
 
 function meanLoss(net: MLP, data: Pt[]) {
   let s = 0;
@@ -87,6 +85,10 @@ export function NetworkPlayground({
   const hist = useRef<number[]>([]);
   const testHist = useRef<number[]>([]);
   const dirty = useRef(true);
+  const theme = useTheme();
+  useEffect(() => {
+    dirty.current = true;
+  }, [theme]);
   const diverged = useRef(false);
   const live = useRef({ running, rate, data, showTest });
   live.current = { running, rate, data, showTest };
@@ -179,6 +181,9 @@ export function NetworkPlayground({
     const draw = () => {
       const n = net.current;
       if (!n || !size) return;
+      RA = rgbOf(C.a);
+      RB = rgbOf(C.b);
+      RS = rgbOf(C.surface);
       for (let j = 0; j <= RES; j++)
         for (let i = 0; i <= RES; i++) probs[j * (RES + 1) + i] = predict(n, (i / RES) * 2 * DOM - DOM, DOM - (j / RES) * 2 * DOM);
       for (let j = 0; j < RES; j++)
@@ -196,7 +201,7 @@ export function NetworkPlayground({
       ctx.drawImage(field, 0, 0, size, size);
 
       // light grid
-      ctx.strokeStyle = C.line;
+      ctx.strokeStyle = hexOf(C.line);
       ctx.lineWidth = 1;
       ctx.beginPath();
       for (let g = -1; g <= 1; g += 0.5) {
@@ -208,7 +213,7 @@ export function NetworkPlayground({
       ctx.stroke();
 
       // boundary: marching squares on p = 0.5
-      ctx.strokeStyle = C.signal;
+      ctx.strokeStyle = hexOf(C.signal);
       ctx.lineWidth = 2.2;
       ctx.beginPath();
       const cell = size / RES;
@@ -244,20 +249,20 @@ export function NetworkPlayground({
       for (const p of d.train) {
         ctx.beginPath();
         ctx.arc(toPx(p.x), toPx(-p.y), 3.6, 0, Math.PI * 2);
-        ctx.fillStyle = p.label ? C.b : C.a;
+        ctx.fillStyle = hexOf(p.label ? C.b : C.a);
         ctx.fill();
         ctx.lineWidth = 1.4;
-        ctx.strokeStyle = C.surface;
+        ctx.strokeStyle = hexOf(C.surface);
         ctx.stroke();
       }
       if (st)
         for (const p of d.test) {
           ctx.beginPath();
           ctx.arc(toPx(p.x), toPx(-p.y), 3.8, 0, Math.PI * 2);
-          ctx.fillStyle = C.surface;
+          ctx.fillStyle = hexOf(C.surface);
           ctx.fill();
           ctx.lineWidth = 1.8;
-          ctx.strokeStyle = p.label ? C.b : C.a;
+          ctx.strokeStyle = hexOf(p.label ? C.b : C.a);
           ctx.stroke();
         }
     };

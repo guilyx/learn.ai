@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Legend, Readout, Segmented, Slider, VizButton, VizFrame, clamp, useAnimationFrame, useInView, usePrefersReducedMotion } from "@/components/viz/kit";
-import { C, withAlpha } from "@/lib/palette";
+import { C, withAlpha, hexOf, rgbOf, rgbaOf, type Theme } from "@/lib/palette";
+import { useTheme } from "@/lib/use-theme";
 import { blobs, circles, moons, type Pt } from "@/lib/data";
 import { lineInBox } from "@/components/viz/classification/shared";
 
@@ -44,15 +45,11 @@ const PAD = 18;
 const GRID = 44;
 const MS = 56; // marching-squares resolution for the boundary
 
-function hex(c: string) {
-  const n = parseInt(c.slice(1), 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
-const HA = hex(C.a);
-const HB = hex(C.b);
-const HS = hex(C.surface);
 /** Opaque colour for probability p of class B: class A → class B colour, stronger when confident. */
-function blend(p: number) {
+function blend(p: number, theme: Theme) {
+  const HA = rgbOf(C.a, theme);
+  const HB = rgbOf(C.b, theme);
+  const HS = rgbOf(C.surface, theme);
   const a = 0.08 + 0.24 * Math.abs(2 * p - 1);
   const ch = (k: number) => Math.round(HS[k] + (HA[k] + (HB[k] - HA[k]) * p - HS[k]) * a);
   return `rgb(${ch(0)}, ${ch(1)}, ${ch(2)})`;
@@ -72,6 +69,7 @@ export function SpaceFolding({ dataset: initial = "xor", datasets = true }: { da
   const reduced = usePrefersReducedMotion();
 
   const net = NETS[ds];
+  const theme = useTheme();
   const pre = useMemo(() => {
     const data = DATA[ds]();
     const hidden = (x: number, y: number): V2 => [
@@ -100,7 +98,7 @@ export function SpaceFolding({ dataset: initial = "xor", datasets = true }: { da
       for (let i = 0; i < GRID; i++) {
         let p = 0;
         for (let u = 0; u < 2; u++) for (let v = 0; v < 2; v++) p += prob(gx(i + (u + 0.5) / 2), gy(j + (v + 0.5) / 2));
-        cells.push(blend(p / 4));
+        cells.push(blend(p / 4, theme));
       }
 
     // decision boundary p = 0.5 in input space (marching squares), as segments
@@ -140,7 +138,7 @@ export function SpaceFolding({ dataset: initial = "xor", datasets = true }: { da
 
     const correct = data.filter((p) => (prob(p.x, p.y) > 0.5 ? 1 : 0) === p.label).length;
     return { data, D, gx, gy, cells, segs, unitLines, acc: correct / data.length };
-  }, [ds, net]);
+  }, [ds, net, theme]);
 
   // the three-stage map from input space to hidden space
   const s = t * 3;
@@ -217,7 +215,7 @@ export function SpaceFolding({ dataset: initial = "xor", datasets = true }: { da
     if (ctx.roundRect) ctx.roundRect(PAD, PAD, W - 2 * PAD, H - 2 * PAD, 10);
     else ctx.rect(PAD, PAD, W - 2 * PAD, H - 2 * PAD);
     ctx.clip();
-    ctx.fillStyle = C.surface;
+    ctx.fillStyle = hexOf(C.surface);
     ctx.fillRect(PAD, PAD, W - 2 * PAD, H - 2 * PAD);
     ctx.lineJoin = "round";
     ctx.lineWidth = 0.9;
@@ -240,7 +238,7 @@ export function SpaceFolding({ dataset: initial = "xor", datasets = true }: { da
         ctx.stroke();
       }
     // grid lines every 4 cells
-    ctx.strokeStyle = withAlpha(C.ink3, 0.3);
+    ctx.strokeStyle = rgbaOf(C.ink3, 0.3);
     ctx.lineWidth = 0.8;
     ctx.beginPath();
     for (let j = 0; j <= GRID; j += 4)

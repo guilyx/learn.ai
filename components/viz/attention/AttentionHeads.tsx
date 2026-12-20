@@ -3,6 +3,7 @@
 import { useId, useState } from "react";
 import { Readout, Segmented, VizButton, VizFrame } from "@/components/viz/kit";
 import { C, mix } from "@/lib/palette";
+import { useTheme } from "@/lib/use-theme";
 import { HEADS, HEAD_TOKENS, headWeights } from "./data";
 import { readableOn } from "./readable";
 
@@ -23,6 +24,7 @@ const H = ARC_Y + 34;
 type HeadId = (typeof HEADS)[number]["id"];
 
 export function AttentionHeads({ initialHead = "prev", initialCausal = false }: { initialHead?: HeadId; initialCausal?: boolean }) {
+  const theme = useTheme();
   const [hid, setHid] = useState<HeadId>(initialHead);
   const [causal, setCausal] = useState(Boolean(initialCausal));
   const [qi, setQi] = useState(4); // "it"
@@ -102,7 +104,7 @@ export function AttentionHeads({ initialHead = "prev", initialCausal = false }: 
                       y={TOP + i * CH + CH / 2 + 5}
                       textAnchor="middle"
                       fontSize={15}
-                      fill={w > 0.3 ? readableOn(mix(C.grad, 0.05 + 0.9 * w)) : C.ink2}
+                      fill={w > 0.3 ? readableOn(mix(C.grad, 0.05 + 0.9 * w), theme) : C.ink2}
                       fontFamily="var(--font-geist-mono), monospace"
                     >
                       {Math.round(w * 100)}

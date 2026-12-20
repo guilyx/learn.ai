@@ -5,7 +5,7 @@ import clsx from "clsx";
 import { useLevel } from "@/lib/progress";
 import { LEVEL_ORDER, type Level } from "@/content/curriculum";
 import { LevelIcon } from "@/components/brand/LevelIcon";
-import { C, LEVEL_COLOR } from "@/lib/palette";
+import { C, LEVEL_COLOR, withAlpha } from "@/lib/palette";
 
 /* ───────────── KeyIdea: the one sentence to remember ───────────── */
 
@@ -84,7 +84,7 @@ function Lens({ kind, title, children }: { kind: keyof typeof LENS; title?: stri
         "my-6 rounded-2xl border transition-colors",
         open ? "bg-surface" : "border-dashed bg-transparent hover:bg-surface/60",
       )}
-      style={{ borderColor: open ? `${def.color}40` : C.lineStrong }}
+      style={{ borderColor: open ? withAlpha(def.color, 0.25) : C.lineStrong }}
     >
       <button
         onClick={() => setOverride(!open)}
@@ -93,7 +93,7 @@ function Lens({ kind, title, children }: { kind: keyof typeof LENS; title?: stri
       >
         <span
           className="grid size-7 shrink-0 place-items-center rounded-full text-sm"
-          style={{ background: `${def.color}1f`, color: def.color }}
+          style={{ background: withAlpha(def.color, 0.12), color: def.color }}
         >
           {LENS_ICON[kind]}
         </span>

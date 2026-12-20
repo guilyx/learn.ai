@@ -16,7 +16,7 @@ Wordmark: `learn.ai` in Geist semibold, with the dot in magenta.
 
 ## Colour
 
-All colours are defined once, in OKLCH, in `scripts/palette.ts`. `npm run palette` turns them into hex for JavaScript (`lib/palette.generated.ts`) and Tailwind tokens (`app/palette.css`). It also sets the Python plot style and the favicon, and refuses to write if any check fails.
+All colours are defined once, in OKLCH, in `scripts/palette.ts`, for two themes: "Chart" (light) and "Night chart" (dark). `npm run palette` turns them into hex for JavaScript (`lib/palette.generated.ts`) and Tailwind tokens (`app/palette.css`). It also sets the Python plot style and the favicon, and refuses to write if any check fails.
 
 ### Surfaces and ink
 
@@ -44,6 +44,28 @@ Colour always means the same thing, in every visual of every chapter.
 | `good` / `bad` | `#00746e` / `#c71f2d` | Right / wrong (always paired with ✓ / ✗) |
 
 Levels: Explorer `#9f5a00` (ochre), Builder `#0073aa` (blue), Researcher `#66309e` (violet).
+
+### Night chart (dark mode)
+
+The same chart after sunset. Token names and meanings don't change; only values do. Users pick System, Light or Dark from the header toggle.
+
+| Token | Hex | |
+| --- | --- | --- |
+| `bg` / `surface` | `#0b111a` / `#111723` | Navy-black paper |
+| `ink` / `ink2` / `ink3` | `#f1ece3` / `#c3bdb2` / `#9c968b` | Bone ink |
+| `signal` | `#ea55a6` | Magenta, lifted |
+| `a` / `b` | `#6bc3f4` / `#f98455` | Blue / vermilion |
+| `grad` / `violet` | `#facf4e` / `#9f75d9` | Ochre / violet |
+| `good` / `bad` | `#4ac9b4` / `#f76467` | Teal / red |
+
+In the dark theme, lightness does the separating work that hue can't. Blue and violet sit 0.13 apart in OKLCH lightness, and vermilion and ochre about the same, so the pairs stay distinct for deuteranopes and tritanopes. The engine caught both collisions on the first draft.
+
+### How it works in code
+
+- Every token is a CSS variable (`--color-*`, `--code-*`). `C.*` in JavaScript is `var(--…)`, so the same server-rendered SVG is right in both themes, with no flash and no re-render.
+- `mix()` and `withAlpha()` return `color-mix()` strings. `hexOf()` and `rgbOf()` resolve any of those to real colours for a given theme, for canvas drawing and contrast maths.
+- Static code uses Shiki's dual themes. The live editor uses the `--code-*` variables. Python plots are styled for whichever theme is active when the cell runs.
+- A tiny inline script sets the theme before first paint.
 
 ### How it's engineered
 

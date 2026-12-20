@@ -5,6 +5,7 @@ import clsx from "clsx";
 import { CHAPTERS, LEVELS, LEVEL_ORDER, type Level } from "@/content/curriculum";
 import { progress, useHydrated, useProgress } from "@/lib/progress";
 import { LevelIcon } from "@/components/brand/LevelIcon";
+import { withAlpha } from "@/lib/palette";
 
 
 export function LevelPicker({ compact = false, navigate = false }: { compact?: boolean; navigate?: boolean }) {
@@ -40,12 +41,12 @@ export function LevelPicker({ compact = false, navigate = false }: { compact?: b
             <span className="flex items-center justify-between">
               <span
                 className="grid size-10 place-items-center rounded-2xl text-lg"
-                style={{ background: `${info.color}1a`, color: info.color }}
+                style={{ background: withAlpha(info.color, 0.1), color: info.color }}
               >
                 <LevelIcon level={l} className="size-5" />
               </span>
               {selected && (
-                <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ background: `${info.color}26`, color: info.color }}>
+                <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ background: withAlpha(info.color, 0.15), color: info.color }}>
                   Selected
                 </span>
               )}
