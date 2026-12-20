@@ -30,7 +30,7 @@ export function AccountMenu() {
     return (
       <Link
         href="/signin"
-        className="flex h-9 items-center rounded-full bg-ink px-4 text-sm font-semibold text-bg transition hover:bg-signal hover:text-signal-ink"
+        className="flex h-9 items-center rounded-full bg-ink px-3.5 text-sm font-semibold whitespace-nowrap text-bg transition hover:bg-signal hover:text-signal-ink sm:px-4"
       >
         Sign in
       </Link>

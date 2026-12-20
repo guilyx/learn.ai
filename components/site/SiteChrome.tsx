@@ -8,12 +8,12 @@ import { AccountMenu } from "./AccountMenu";
 export function SiteHeader() {
   return (
     <header className="sticky top-0 z-40 border-b border-line/60 bg-bg/80 backdrop-blur-xl">
-      <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-5 sm:px-8">
-        <Link href="/" className="text-[17px]" aria-label="learn.ai home">
+      <div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 sm:gap-6 sm:px-8">
+        <Link href="/" className="shrink-0 text-[17px]" aria-label="learn.ai home">
           <Logo />
         </Link>
         <NavLinks />
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-2">
           <ThemeToggle />
           <span className="hidden sm:block">
             <LevelSwitcher />
