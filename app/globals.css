@@ -1,43 +1,21 @@
 @import "tailwindcss";
 
+/* Colours live in ./palette.css, generated from OKLCH by scripts/palette.ts
+   (npm run palette), which also checks contrast and colour-blind separation. */
+@import "./palette.css";
+
 /* ─────────────────────────────────────────────────────────────
-   learn.ai — design tokens
-   Dark, quiet canvas. One bright signal colour (lime) for
-   "the model / the thing that learns". Data colours are fixed
-   so every visual in the course speaks the same language:
-     blue  = class A / input data
-     coral = class B / error, loss
-     amber = gradient, direction of change
-     violet= deep-dive / research lens
+   learn.ai — "Chart"
+   Warm paper and navy survey ink, like a navigation chart.
+   One magenta course line for "the model / the thing that learns".
+   Data colours are fixed so every visual speaks the same language:
+     blue      = class A / input data
+     vermilion = class B / error, loss
+     ochre     = gradient, direction of change
+     violet    = hidden state / research lens
    ───────────────────────────────────────────────────────────── */
 
 @theme {
-  --color-bg: #08080a;
-  --color-surface: #0f0f12;
-  --color-surface-2: #15151a;
-  --color-surface-3: #1c1c22;
-  --color-line: #222228;
-  --color-line-strong: #33333b;
-
-  --color-ink: #f2f2ef;
-  --color-ink-2: #b3b3bb;
-  --color-ink-3: #74747e;
-
-  --color-signal: #c6f65a;
-  --color-signal-dim: #8fb83a;
-  --color-signal-ink: #0c1103;
-
-  --color-data-a: #7aa7ff;
-  --color-data-b: #ff7e5f;
-  --color-grad: #ffc24b;
-  --color-violet: #b596ff;
-  --color-good: #5ee6a8;
-  --color-bad: #ff6b6b;
-
-  --color-explorer: #c6f65a;
-  --color-builder: #7aa7ff;
-  --color-researcher: #b596ff;
-
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", monospace;
   --font-display: "Instrument Serif", ui-serif, Georgia, serif;
@@ -70,8 +48,8 @@
     75% { transform: translateX(5px); }
   }
   @keyframes pulse-dot {
-    0%, 100% { box-shadow: 0 0 0 0 rgb(198 246 90 / 0.45); }
-    50% { box-shadow: 0 0 0 8px rgb(198 246 90 / 0); }
+    0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklch, var(--color-signal) 45%, transparent); }
+    50% { box-shadow: 0 0 0 7px color-mix(in oklch, var(--color-signal) 0%, transparent); }
   }
 }
 
@@ -79,10 +57,21 @@
   html {
     background: var(--color-bg);
     color: var(--color-ink);
-    color-scheme: dark;
+    color-scheme: light;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
+  }
+  /* A whisper of paper grain. */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    pointer-events: none;
+    opacity: 0.045;
+    mix-blend-mode: multiply;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.08 0 0 0 0 0.1 0 0 0 0 0.2 0 0 0 1.2 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   }
   body {
     font-family: var(--font-sans);
@@ -90,7 +79,7 @@
     min-height: 100dvh;
   }
   ::selection {
-    background: rgb(198 246 90 / 0.28);
+    background: color-mix(in oklch, var(--color-signal) 22%, transparent);
     color: var(--color-ink);
   }
   :focus-visible {
@@ -117,7 +106,7 @@
 @layer components {
   /* Subtle dotted grid used behind hero + visuals */
   .bg-grid {
-    background-image: radial-gradient(rgb(255 255 255 / 0.06) 1px, transparent 1px);
+    background-image: radial-gradient(color-mix(in oklch, var(--color-ink) 13%, transparent) 1px, transparent 1px);
     background-size: 22px 22px;
   }
 
@@ -176,7 +165,7 @@
 .prose-lesson a:not(.not-prose *) {
   color: var(--color-signal);
   text-decoration: underline;
-  text-decoration-color: rgb(198 246 90 / 0.35);
+  text-decoration-color: color-mix(in oklch, var(--color-signal) 40%, transparent);
   text-underline-offset: 3px;
 }
 .prose-lesson ol:not(.not-prose *) { padding-left: 1.3em; list-style: decimal; }
@@ -284,6 +273,6 @@ input[type="range"].slider::-moz-range-thumb {
 .cm-editor.cm-focused { outline: none !important; }
 .cm-scroller { font-family: var(--font-mono) !important; line-height: 1.65 !important; }
 .cm-gutters { background: transparent !important; border-right: none !important; color: var(--color-ink-3) !important; }
-.cm-activeLine, .cm-activeLineGutter { background: rgb(255 255 255 / 0.025) !important; }
+.cm-activeLine, .cm-activeLineGutter { background: color-mix(in oklch, var(--color-ink) 4%, transparent) !important; }
 .cm-cursor { border-left-color: var(--color-signal) !important; }
-.cm-selectionBackground, .cm-focused .cm-selectionBackground { background: rgb(198 246 90 / 0.18) !important; }
+.cm-selectionBackground, .cm-focused .cm-selectionBackground { background: color-mix(in oklch, var(--color-signal) 16%, transparent) !important; }

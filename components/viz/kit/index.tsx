@@ -16,6 +16,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import clsx from "clsx";
+import { C } from "@/lib/palette";
 
 /* ───────────── Frame ───────────── */
 
@@ -74,7 +75,7 @@ export function Slider({
   step = 0.01,
   onChange,
   format = (v) => v.toFixed(2),
-  color = "#c6f65a",
+  color = C.signal,
   className,
 }: {
   label: ReactNode;
@@ -175,7 +176,7 @@ export function VizButton({
 export function Readout({
   label,
   value,
-  color = "#f2f2ef",
+  color = C.ink,
   big,
 }: {
   label: ReactNode;
@@ -391,13 +392,13 @@ export function Axes({
   const [x0, x1] = x.range;
   const [y0, y1] = y.range;
   return (
-    <g fontSize={11} fontFamily="var(--font-geist-mono), monospace" fill="#74747e">
+    <g fontSize={11} fontFamily="var(--font-geist-mono), monospace" fill={C.ink3}>
       {grid &&
-        xt.map((t) => <line key={`gx${t}`} x1={x(t)} x2={x(t)} y1={y0} y2={y1} stroke="#1c1c22" />)}
+        xt.map((t) => <line key={`gx${t}`} x1={x(t)} x2={x(t)} y1={y0} y2={y1} stroke={C.line} />)}
       {grid &&
-        yt.map((t) => <line key={`gy${t}`} y1={y(t)} y2={y(t)} x1={x0} x2={x1} stroke="#1c1c22" />)}
-      <line x1={x0} x2={x1} y1={y0} y2={y0} stroke="#33333b" />
-      <line x1={x0} x2={x0} y1={y0} y2={y1} stroke="#33333b" />
+        yt.map((t) => <line key={`gy${t}`} y1={y(t)} y2={y(t)} x1={x0} x2={x1} stroke={C.line} />)}
+      <line x1={x0} x2={x1} y1={y0} y2={y0} stroke={C.lineStrong} />
+      <line x1={x0} x2={x0} y1={y0} y2={y1} stroke={C.lineStrong} />
       {xt.map((t) => (
         <text key={`tx${t}`} x={x(t)} y={y0 + 16} textAnchor="middle">
           {fx(t)}
@@ -409,7 +410,7 @@ export function Axes({
         </text>
       ))}
       {xLabel && (
-        <text x={(x0 + x1) / 2} y={y0 + 34} textAnchor="middle" fill="#b3b3bb" fontFamily="var(--font-geist-sans), sans-serif" fontSize={12}>
+        <text x={(x0 + x1) / 2} y={y0 + 34} textAnchor="middle" fill={C.ink2} fontFamily="var(--font-geist-sans), sans-serif" fontSize={12}>
           {xLabel}
         </text>
       )}
@@ -417,7 +418,7 @@ export function Axes({
         <text
           transform={`translate(${x0 - 38} ${(y0 + y1) / 2}) rotate(-90)`}
           textAnchor="middle"
-          fill="#b3b3bb"
+          fill={C.ink2}
           fontFamily="var(--font-geist-sans), sans-serif"
           fontSize={12}
         >

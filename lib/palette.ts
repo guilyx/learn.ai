@@ -1,35 +1,44 @@
 /**
- * Fixed colours for visuals (SVG + canvas need real values, not CSS vars).
- * Keep in sync with the @theme tokens in app/globals.css.
+ * learn.ai colours for JS (SVG + canvas need real values, not CSS vars).
  *
+ * Source of truth: the OKLCH definitions in scripts/palette.ts. Run `npm run palette`
+ * to regenerate lib/palette.generated.ts and app/palette.css (and re-check contrast
+ * and colour-blind separation). Never hard-code hex in components: use C.*.
+ *
+ * Palette "Chart" — warm paper, navy survey ink, one magenta course line.
  * Meaning is consistent across the whole course:
- *   a      → class A / inputs / data         (blue)
- *   b      → class B / error / loss          (coral)
- *   signal → the model, its prediction, "learned"  (lime)
- *   grad   → gradients, direction, change    (amber)
+ *   a      → class A / inputs / data          (blue)
+ *   b      → class B / error / loss           (vermilion)
+ *   signal → the model, its prediction, "learned", the brand  (magenta)
+ *   grad   → gradients, direction, change     (ochre)
  *   violet → hidden/internal state, deep dives
+ *   good / bad → right / wrong
  */
+import { PALETTE as P } from "./palette.generated";
+
 export const C = {
-  bg: "#08080a",
-  surface: "#0f0f12",
-  surface2: "#15151a",
-  surface3: "#1c1c22",
-  line: "#222228",
-  lineStrong: "#33333b",
-  ink: "#f2f2ef",
-  ink2: "#b3b3bb",
-  ink3: "#74747e",
-  signal: "#c6f65a",
-  a: "#7aa7ff",
-  b: "#ff7e5f",
-  grad: "#ffc24b",
-  violet: "#b596ff",
-  good: "#5ee6a8",
-  bad: "#ff6b6b",
+  bg: P.bg,
+  surface: P.surface,
+  surface2: P.surface2,
+  surface3: P.surface3,
+  line: P.line,
+  lineStrong: P.lineStrong,
+  ink: P.ink,
+  ink2: P.ink2,
+  ink3: P.ink3,
+  signal: P.signal,
+  signalDim: P.signalDim,
+  signalInk: P.signalInk,
+  a: P.a,
+  b: P.b,
+  grad: P.grad,
+  violet: P.violet,
+  good: P.good,
+  bad: P.bad,
 } as const;
 
-/** A few extra categorical colours for >2 classes. */
-export const CATEGORICAL = [C.a, C.b, C.good, C.grad, C.violet, "#ff9ad5"] as const;
+/** Extra categorical colours for more than two classes, in a colour-blind-checked order. */
+export const CATEGORICAL = [C.a, C.b, C.good, C.grad, C.violet, C.signal] as const;
 
 export function withAlpha(hex: string, alpha: number) {
   const n = parseInt(hex.slice(1), 16);
@@ -46,12 +55,15 @@ export function mix(hex: string, alpha: number, over: string = C.surface) {
 
 /** Syntax colours shared by static code (Shiki) and the live editor (CodeMirror). */
 export const CODE = {
-  fg: "#e4e4df",
-  comment: "#6b6b74",
-  keyword: "#b596ff",
-  string: "#c6f65a",
-  number: "#ffc24b",
-  fn: "#7aa7ff",
-  punct: "#9a9aa3",
-  builtin: "#ff9e80",
+  fg: P.codeFg,
+  comment: P.codeComment,
+  keyword: P.codeKeyword,
+  string: P.codeString,
+  number: P.codeNumber,
+  fn: P.codeFn,
+  punct: P.codePunct,
+  builtin: P.codeBuiltin,
 } as const;
+
+/** Level colours (text-safe on paper). */
+export const LEVEL_COLOR = { explorer: P.explorer, builder: P.builder, researcher: P.researcher } as const;

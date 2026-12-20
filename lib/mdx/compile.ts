@@ -13,7 +13,7 @@ import { CODE } from "../palette";
 /** Shiki theme in the learn.ai palette (also mirrored in the live editor). */
 const learnTheme = {
   name: "learn-ai",
-  type: "dark" as const,
+  type: "light" as const,
   colors: { "editor.background": "#00000000", "editor.foreground": CODE.fg },
   tokenColors: [
     { scope: ["comment", "punctuation.definition.comment"], settings: { foreground: CODE.comment, fontStyle: "italic" } },
@@ -23,7 +23,7 @@ const learnTheme = {
     { scope: ["entity.name.function", "support.function", "meta.function-call.generic"], settings: { foreground: CODE.fn } },
     { scope: ["support.type", "entity.name.type", "entity.name.class", "support.class"], settings: { foreground: CODE.builtin } },
     { scope: ["punctuation", "keyword.operator"], settings: { foreground: CODE.punct } },
-    { scope: ["variable.parameter"], settings: { foreground: "#e9d8a6" } },
+    { scope: ["variable.parameter"], settings: { foreground: CODE.fg } },
   ],
 };
 

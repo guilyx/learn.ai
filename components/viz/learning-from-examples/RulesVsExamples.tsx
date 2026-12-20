@@ -3,15 +3,16 @@
 import { useState } from "react";
 import { LayoutGroup, motion } from "motion/react";
 import { Segmented, VizFrame } from "@/components/viz/kit";
+import { C } from "@/lib/palette";
 
 /** The flip at the heart of ML: data + answers in, rules out. */
 
 type Mode = "classic" | "ml";
 
 const CHIPS = {
-  rules: { label: "Rules", sub: "if … then …", color: "#c6f65a" },
-  data: { label: "Data", sub: "emails, photos…", color: "#7aa7ff" },
-  answers: { label: "Answers", sub: "spam / not spam", color: "#ff7e5f" },
+  rules: { label: "Rules", sub: "if … then …", color: C.signal },
+  data: { label: "Data", sub: "emails, photos…", color: C.a },
+  answers: { label: "Answers", sub: "spam / not spam", color: C.b },
 } as const;
 type ChipId = keyof typeof CHIPS;
 
@@ -36,9 +37,9 @@ function Chip({ id }: { id: ChipId }) {
 function Flow() {
   return (
     <svg viewBox="0 0 60 12" className="h-3 w-10 shrink-0 sm:w-16" aria-hidden>
-      <line x1="0" y1="6" x2="52" y2="6" stroke="#33333b" strokeWidth="2" />
-      <line x1="0" y1="6" x2="52" y2="6" stroke="#c6f65a" strokeWidth="2" strokeDasharray="4 10" className="animate-[dash_1s_linear_infinite]" />
-      <path d="M50 1l7 5-7 5" fill="none" stroke="#b3b3bb" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      <line x1="0" y1="6" x2="52" y2="6" stroke={C.lineStrong} strokeWidth="2" />
+      <line x1="0" y1="6" x2="52" y2="6" stroke={C.signal} strokeWidth="2" strokeDasharray="4 10" className="animate-[dash_1s_linear_infinite]" />
+      <path d="M50 1l7 5-7 5" fill="none" stroke={C.ink3} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ACTS, ALL_LESSONS, CHAPTERS } from "@/content/curriculum";
 import { HeroNet } from "@/components/home/HeroNet";
 import { LevelPicker } from "@/components/journey/LevelPicker";
+import { C } from "@/lib/palette";
 
 const METHOD = [
   {
@@ -10,8 +11,8 @@ const METHOD = [
     body: "One idea at a time, in plain words. No wall of jargon, no 40-minute videos.",
     glyph: (
       <svg viewBox="0 0 40 40" className="size-10" fill="none">
-        <circle cx="20" cy="20" r="6" fill="#c6f65a" />
-        <circle cx="20" cy="20" r="13" stroke="#33333b" strokeDasharray="3 4" />
+        <circle cx="20" cy="20" r="6" fill={C.signal} />
+        <circle cx="20" cy="20" r="13" stroke={C.lineStrong} strokeDasharray="3 4" />
       </svg>
     ),
   },
@@ -21,9 +22,9 @@ const METHOD = [
     body: "Drag, slide and break interactive visuals until the idea clicks.",
     glyph: (
       <svg viewBox="0 0 40 40" className="size-10" fill="none">
-        <path d="M6 30 C 14 8, 26 8, 34 30" stroke="#33333b" strokeWidth="2" />
-        <circle cx="20" cy="14" r="4" fill="#7aa7ff" />
-        <path d="M27 18l4 4m0-4l-4 4" stroke="#ffc24b" strokeWidth="2" strokeLinecap="round" />
+        <path d="M6 30 C 14 8, 26 8, 34 30" stroke={C.lineStrong} strokeWidth="2" />
+        <circle cx="20" cy="14" r="4" fill={C.a} />
+        <path d="M27 18l4 4m0-4l-4 4" stroke={C.grad} strokeWidth="2" strokeLinecap="round" />
       </svg>
     ),
   },
@@ -33,9 +34,9 @@ const METHOD = [
     body: "Quick checks and real Python that runs right in your browser. Nothing to install.",
     glyph: (
       <svg viewBox="0 0 40 40" className="size-10" fill="none">
-        <rect x="6" y="9" width="28" height="22" rx="4" stroke="#33333b" strokeWidth="2" />
-        <path d="M12 17l4 3-4 3" stroke="#c6f65a" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-        <path d="M19 24h8" stroke="#b3b3bb" strokeWidth="2" strokeLinecap="round" />
+        <rect x="6" y="9" width="28" height="22" rx="4" stroke={C.lineStrong} strokeWidth="2" />
+        <path d="M12 17l4 3-4 3" stroke={C.signal} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M19 24h8" stroke={C.ink3} strokeWidth="2" strokeLinecap="round" />
       </svg>
     ),
   },
@@ -45,9 +46,9 @@ const METHOD = [
     body: "Every chapter ends with a project. You leave with code you wrote and understand.",
     glyph: (
       <svg viewBox="0 0 40 40" className="size-10" fill="none">
-        <path d="M20 6l12 7v14l-12 7-12-7V13z" stroke="#33333b" strokeWidth="2" strokeLinejoin="round" />
-        <path d="M20 20l12-7M20 20v14M20 20L8 13" stroke="#33333b" strokeWidth="2" />
-        <circle cx="20" cy="20" r="3.5" fill="#ff7e5f" />
+        <path d="M20 6l12 7v14l-12 7-12-7V13z" stroke={C.lineStrong} strokeWidth="2" strokeLinejoin="round" />
+        <path d="M20 20l12-7M20 20v14M20 20L8 13" stroke={C.lineStrong} strokeWidth="2" />
+        <circle cx="20" cy="20" r="3.5" fill={C.b} />
       </svg>
     ),
   },
@@ -89,9 +90,9 @@ export default function Home() {
           </div>
 
           <div className="relative animate-fade-up [animation-delay:150ms]">
-            <div className="absolute -inset-10 -z-10 rounded-full bg-signal/10 blur-3xl" />
+            <div className="absolute -inset-10 -z-10 rounded-full bg-signal/[0.06] blur-3xl" />
             <div className="overflow-hidden rounded-[2rem] border border-line bg-surface p-2">
-              <div className="overflow-hidden rounded-[1.6rem] bg-bg">
+              <div className="overflow-hidden rounded-[1.6rem] bg-surface">
                 <HeroNet />
               </div>
             </div>

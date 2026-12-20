@@ -6,7 +6,7 @@ import { EditorView, keymap } from "@codemirror/view";
 import { HighlightStyle, syntaxHighlighting, indentUnit } from "@codemirror/language";
 import { Prec } from "@codemirror/state";
 import { tags as t } from "@lezer/highlight";
-import { CODE } from "@/lib/palette";
+import { C, CODE } from "@/lib/palette";
 
 const highlight = HighlightStyle.define([
   { tag: t.comment, color: CODE.comment, fontStyle: "italic" },
@@ -22,11 +22,11 @@ const highlight = HighlightStyle.define([
 const theme = EditorView.theme(
   {
     "&": { color: CODE.fg, backgroundColor: "transparent" },
-    ".cm-content": { padding: "14px 0", caretColor: "#c6f65a" },
+    ".cm-content": { padding: "14px 0", caretColor: C.signal },
     ".cm-line": { padding: "0 16px 0 6px" },
     ".cm-gutterElement": { padding: "0 4px 0 14px !important", fontSize: "12px" },
   },
-  { dark: true },
+  { dark: false },
 );
 
 export default function CodeMirrorEditor({

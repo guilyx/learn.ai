@@ -50,7 +50,7 @@ export function LevelSwitcher({ compact = false }: { compact?: boolean }) {
       {open && (
         <div
           role="menu"
-          className="absolute right-0 z-50 mt-2 w-72 origin-top-right animate-fade-up rounded-2xl border border-line-strong bg-surface-2 p-1.5 shadow-2xl shadow-black/60"
+          className="absolute right-0 z-50 mt-2 w-72 origin-top-right animate-fade-up rounded-2xl border border-line-strong bg-surface-2 p-1.5 shadow-xl shadow-ink/10"
         >
           <p className="px-3 pt-2 pb-1.5 text-xs text-ink-3">Lessons adapt to your level. Change it any time.</p>
           {LEVEL_ORDER.map((l) => (

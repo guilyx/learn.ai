@@ -56,7 +56,7 @@ export function LogoMark({
         strokeLinecap="round"
         fill="none"
       />
-      <circle ref={ball} cx={REST.x} cy={REST.y} r={BALL_R} fill="#c6f65a" />
+      <circle ref={ball} cx={REST.x} cy={REST.y} r={BALL_R} className="fill-signal" />
     </svg>
   );
 }

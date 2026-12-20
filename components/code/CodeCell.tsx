@@ -320,7 +320,7 @@ export function CodeChallenge({
             <div
               className={clsx(
                 "flex items-start gap-2.5 border-t px-4 py-3 text-sm animate-fade-up",
-                verdict.ok ? "border-good/30 bg-good/10 text-good" : "border-bad/30 bg-bad/10 text-[#ffb4a8]",
+                verdict.ok ? "border-good/30 bg-good/10 text-good" : "border-bad/30 bg-bad/[0.07] text-bad",
               )}
               role="status"
             >

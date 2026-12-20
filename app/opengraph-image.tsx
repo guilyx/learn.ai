@@ -1,6 +1,7 @@
 import { ImageResponse } from "next/og";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { C } from "@/lib/palette";
 
 export const alt = "learn.ai — understand AI by seeing it";
 export const size = { width: 1200, height: 630 };
@@ -24,21 +25,21 @@ export default async function OG() {
           flexDirection: "column",
           justifyContent: "space-between",
           padding: 80,
-          background: "#08080a",
-          color: "#f2f2ef",
+          background: C.bg,
+          color: C.ink,
           fontFamily: "Geist",
-          backgroundImage: "radial-gradient(rgba(255,255,255,0.07) 1.5px, transparent 1.5px)",
+          backgroundImage: `radial-gradient(${C.lineStrong} 1.5px, transparent 1.5px)`,
           backgroundSize: "28px 28px",
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 20, fontSize: 44, fontWeight: 600 }}>
           <svg width="72" height="72" viewBox="0 0 32 32">
-            <path d="M4 8 C 9 26, 23 26, 28 8" stroke="#f2f2ef" strokeWidth="2.6" strokeLinecap="round" fill="none" />
-            <circle cx="16" cy="15.6" r="3.6" fill="#c6f65a" />
+            <path d="M4 8 C 9 26, 23 26, 28 8" stroke={C.ink} strokeWidth="2.6" strokeLinecap="round" fill="none" />
+            <circle cx="16" cy="15.6" r="3.6" fill={C.signal} />
           </svg>
           <div style={{ display: "flex" }}>
             <span>learn</span>
-            <span style={{ color: "#c6f65a" }}>.</span>
+            <span style={{ color: C.signal }}>.</span>
             <span>ai</span>
           </div>
         </div>
@@ -47,11 +48,11 @@ export default async function OG() {
             <span>Understand AI</span>
             <div style={{ display: "flex", alignItems: "baseline", gap: 24 }}>
               <span>by</span>
-              <span style={{ color: "#c6f65a", fontFamily: "Instrument Serif", fontWeight: 400, fontSize: 124, letterSpacing: -1 }}>seeing</span>
+              <span style={{ color: C.signal, fontFamily: "Instrument Serif", fontWeight: 400, fontSize: 124, letterSpacing: -1 }}>seeing</span>
               <span>it.</span>
             </div>
           </div>
-          <div style={{ fontSize: 34, color: "#b3b3bb", fontWeight: 400 }}>
+          <div style={{ fontSize: 34, color: C.ink2, fontWeight: 400 }}>
             Interactive visuals, real Python, a project every chapter.
           </div>
         </div>

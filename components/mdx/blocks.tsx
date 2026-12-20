@@ -5,6 +5,7 @@ import clsx from "clsx";
 import { useLevel } from "@/lib/progress";
 import { LEVEL_ORDER, type Level } from "@/content/curriculum";
 import { LevelIcon } from "@/components/brand/LevelIcon";
+import { C, LEVEL_COLOR } from "@/lib/palette";
 
 /* ───────────── KeyIdea: the one sentence to remember ───────────── */
 
@@ -65,9 +66,9 @@ const LENS: Record<
   "analogy" | "mechanics" | "deep",
   { label: string; color: string; openFor: Level[] }
 > = {
-  analogy: { label: "Analogy", color: "#c6f65a", openFor: ["explorer"] },
-  mechanics: { label: "Under the hood", color: "#7aa7ff", openFor: ["builder", "researcher"] },
-  deep: { label: "Deep dive", color: "#b596ff", openFor: ["researcher"] },
+  analogy: { label: "Analogy", color: LEVEL_COLOR.explorer, openFor: ["explorer"] },
+  mechanics: { label: "Under the hood", color: LEVEL_COLOR.builder, openFor: ["builder", "researcher"] },
+  deep: { label: "Deep dive", color: LEVEL_COLOR.researcher, openFor: ["researcher"] },
 };
 
 function Lens({ kind, title, children }: { kind: keyof typeof LENS; title?: string; children: ReactNode }) {
@@ -83,7 +84,7 @@ function Lens({ kind, title, children }: { kind: keyof typeof LENS; title?: stri
         "my-6 rounded-2xl border transition-colors",
         open ? "bg-surface" : "border-dashed bg-transparent hover:bg-surface/60",
       )}
-      style={{ borderColor: open ? `${def.color}40` : "#33333b" }}
+      style={{ borderColor: open ? `${def.color}40` : C.lineStrong }}
     >
       <button
         onClick={() => setOverride(!open)}

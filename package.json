@@ -8,7 +8,8 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "check:content": "tsx --tsconfig tsconfig.json scripts/check-content.ts"
+    "check:content": "tsx --tsconfig tsconfig.json scripts/check-content.ts",
+    "palette": "tsx scripts/palette.ts"
   },
   "dependencies": {
     "@codemirror/lang-python": "^6.2.1",

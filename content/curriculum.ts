@@ -6,6 +6,8 @@
  * Every chapter ends with a project (slug: "project").
  */
 
+import { LEVEL_COLOR } from "@/lib/palette";
+
 export type Level = "explorer" | "builder" | "researcher";
 
 export const LEVEL_ORDER: Level[] = ["explorer", "builder", "researcher"];
@@ -20,7 +22,7 @@ export const LEVELS: Record<
     blurb: "You've heard the buzz and want to actually get it. No maths or code needed to start.",
     lens: "Intuition first. Analogies open, heavy maths tucked away.",
     start: "learning-from-examples",
-    color: "#c6f65a",
+    color: LEVEL_COLOR.explorer,
   },
   builder: {
     label: "Builder",
@@ -28,7 +30,7 @@ export const LEVELS: Record<
     blurb: "You've used ChatGPT or a library. You want to know what's going on inside.",
     lens: "Mechanics first. Code and how-it-works sections open.",
     start: "gradient-descent",
-    color: "#7aa7ff",
+    color: LEVEL_COLOR.builder,
   },
   researcher: {
     label: "Researcher",
@@ -36,7 +38,7 @@ export const LEVELS: Record<
     blurb: "You know the words. You want the maths, the edge cases and to build it from scratch.",
     lens: "Everything open, including derivations and deep dives.",
     start: "neural-networks",
-    color: "#b596ff",
+    color: LEVEL_COLOR.researcher,
   },
 };
 
