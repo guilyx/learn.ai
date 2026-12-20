@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { and, eq, isNull } from "drizzle-orm";
 import { body, json, route } from "@/lib/server/api";
 import { assertSameOrigin, clientIp } from "@/lib/auth/request";
 import { getSession } from "@/lib/auth/session";
@@ -24,5 +25,12 @@ export const POST = route(async (req: Request) => {
   const s = await getSession();
   const db = await getDb();
   await db.insert(schema.events).values(rows.map((e) => ({ ...e, userId: s?.user.id ?? null, anonId: anonId ?? null })));
+  // Someone who signs in mid-lesson is still one learner: attach their earlier anonymous events.
+  if (s && anonId) {
+    await db
+      .update(schema.events)
+      .set({ userId: s.user.id })
+      .where(and(eq(schema.events.anonId, anonId), isNull(schema.events.userId)));
+  }
   return json({ ok: true });
 });
