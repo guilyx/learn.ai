@@ -65,6 +65,7 @@ Read [docs/CONTENT_GUIDE.md](docs/CONTENT_GUIDE.md). Chapter 1 is the reference 
 - Progress syncs to the account and across devices; signed-out learners keep everything locally.
 - Study plans: pick your days and session length, see the whole course on a calendar with a finish date, get reminders at your time and "your week" every Monday.
 - An email platform: queue with retries, a scheduler that never double-sends, admin campaigns with audiences, Resend webhooks with bounce/complaint suppression, one-click unsubscribe.
+- Project hand-ins: re-check every milestone in the browser, hand in with a note; admins see pass rates per milestone and every hand-in.
 - Exercise and playground code syncs to the account and follows learners across devices (newest edit wins; resets sync too).
 - In-app notifications: a header bell with reminders, your week, finished chapters and news, pop-ups for what arrives while you're on the site, and per-kind Email / In app switches.
 - `/admin` for admins: learners, a step-by-step content funnel, email log and system status.

@@ -140,9 +140,4 @@ export const progress = {
 
 export { loadCode, saveCode } from "./code-store";
 
-/** Small stable hash for keying code cells by their starting contents. */
-export function hash(s: string) {
-  let h = 5381;
-  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
-  return (h >>> 0).toString(36);
-}
+export { hash } from "./hash";

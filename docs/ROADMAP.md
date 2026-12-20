@@ -1,7 +1,7 @@
 # Roadmap
 
 - **Phase 1 (done):** the content and the learning experience.
-- **Phase 2 (done):** accounts, database, email and admin, mostly as planned below. Setup and deploy steps: [SETUP.md](SETUP.md). Not built yet from this plan: project submissions and email open tracking.
+- **Phase 2 (done):** accounts, database, email and admin, mostly as planned below. Setup and deploy steps: [SETUP.md](SETUP.md). Project submissions, in-app notifications and code sync are built too. Email opens and clicks come from Resend webhooks.
 
 ## Phase 2: accounts, database, email, admin
 

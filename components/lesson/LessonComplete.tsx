@@ -77,6 +77,14 @@ export function LessonComplete({
             </span>
           </Link>
         )}
+        {chapterDone && (
+          <Link
+            href={`/projects/${chapter.slug}`}
+            className="flex h-12 items-center justify-center gap-2 rounded-full border border-signal/50 bg-signal/8 text-sm font-semibold text-signal transition hover:bg-signal/12"
+          >
+            Hand in your project <span aria-hidden>→</span>
+          </Link>
+        )}
         <Link
           href="/learn"
           className="flex h-12 items-center justify-center rounded-full border border-line-strong text-sm font-medium text-ink-2 transition hover:border-ink-3 hover:text-ink"

@@ -5,7 +5,8 @@ import clsx from "clsx";
 import { usePython, useWarmPython, type RunResult } from "./python";
 import { hash, useHydrated } from "@/lib/progress";
 import { loadCode, onRemoteCode, saveCode } from "@/lib/code-store";
-import { useGate, useIsActiveStep } from "@/components/lesson/context";
+import { useGate, useIsActiveStep, useStepIndex } from "@/components/lesson/context";
+import { track } from "@/lib/track";
 
 const Editor = lazy(() => import("./CodeMirrorEditor"));
 
@@ -35,7 +36,7 @@ function useSavedCode(initial: string, namespace: string) {
     setCode(v);
     saveCode(key, v === initial ? null : v);
   };
-  return [code, update] as const;
+  return [code, update, key] as const;
 }
 
 function StaticCode({ code }: { code: string }) {
@@ -246,7 +247,7 @@ export function CodeCell({ code: initial, title, autorun }: { code: string; titl
 
 /* ───────────── CodeChallenge: exercise with tests ───────────── */
 
-function assertionMessage(error: string) {
+export function assertionMessage(error: string) {
   const last = error.trim().split("\n").pop() ?? error;
   const m = last.match(/^AssertionError:?\s*(.*)$/);
   if (m) return m[1] || "A test failed.";
@@ -269,7 +270,10 @@ export function CodeChallenge({
   const py = usePython();
   useWarmPython();
   const gate = useGate("Pass the tests (or peek at the solution) to continue");
-  const [code, setCode] = useSavedCode(initial, py.namespace);
+  const step = useStepIndex();
+  const [code, setCode, key] = useSavedCode(initial, py.namespace);
+  // For the admin's pass rates (projects: per milestone).
+  const report = (kind: "exercise_pass" | "exercise_fail" | "solution_view") => track(kind, py.namespace, Math.max(0, step ?? 0), key);
   const [result, setResult] = useState<RunResult | null>(null);
   const [live, setLive] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
@@ -289,6 +293,7 @@ export function CodeChallenge({
     if (r.error) {
       setVerdict({ ok: false, msg: "Your code raised an error before the tests could run. Read the message below." });
       setAttempts((a) => a + 1);
+      report("exercise_fail");
       setRunning(false);
       return;
     }
@@ -297,9 +302,11 @@ export function CodeChallenge({
       if (t.error) {
         setVerdict({ ok: false, msg: assertionMessage(t.error) ?? t.error });
         setAttempts((a) => a + 1);
+        report("exercise_fail");
       } else {
         setVerdict({ ok: true, msg: "All tests passed." });
         gate.pass();
+        report("exercise_pass");
       }
     } else {
       setVerdict({ ok: true, msg: "Ran successfully." });
@@ -348,6 +355,7 @@ export function CodeChallenge({
               {solution && (attempts >= 2 || showSolution) && (
                 <button
                   onClick={() => {
+                    if (!showSolution) report("solution_view");
                     setShowSolution((s) => !s);
                     gate.pass();
                   }}

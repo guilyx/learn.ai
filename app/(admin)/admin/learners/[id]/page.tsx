@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { requireAdminPage } from "@/lib/auth/session";
 import { getLearner } from "@/lib/admin/queries";
 import { getLearnerQueue } from "@/lib/admin/email";
+import { getLearnerSubmissions } from "@/lib/admin/projects";
 import { categoryLabel } from "@/lib/admin/email-meta";
 import { fmtDate, fmtDateTime, timeAgo } from "@/lib/admin/format";
 import { prefsOf } from "@/lib/db/schema";
@@ -33,7 +34,7 @@ export default async function LearnerPage({ params }: { params: Promise<{ id: st
   } catch {
     /* malformed escape: use it as is */
   }
-  const [data, queue] = await Promise.all([getLearner(key), getLearnerQueue(key)]);
+  const [data, queue, handIns] = await Promise.all([getLearner(key), getLearnerQueue(key), getLearnerSubmissions(key)]);
   if (!data) notFound();
   const { user } = data;
   const now = Date.now();
@@ -121,6 +122,33 @@ export default async function LearnerPage({ params }: { params: Promise<{ id: st
         </Card>
         <Card title="Progress" subtitle="Every lesson in the course, by chapter">
           <ProgressGrid completed={data.completed} reached={data.reached} />
+        </Card>
+      </div>
+
+      <div className="mt-3">
+        <Card title="Projects" subtitle="What they handed in, latest version of each" bodyClassName="px-0 pt-2 pb-2">
+          {handIns.length ? (
+            <ul className="divide-y divide-line">
+              {handIns.map((h) => (
+                <li key={h.id}>
+                  <Link href={`/admin/projects/submissions/${h.id}`} className="flex items-center justify-between gap-3 px-5 py-2.5 text-sm transition hover:bg-surface-2">
+                    <span className="min-w-0">
+                      <span className="text-xs text-ink-3">Chapter {h.project?.number ?? "?"}</span>{" "}
+                      <span className="font-medium text-ink">{h.project?.title ?? h.lessonId}</span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-3 text-xs text-ink-3">
+                      <span className={clsx("font-mono text-sm tabular-nums", h.passed === h.total ? "text-good" : "text-ink-2")}>
+                        {h.passed}/{h.total}
+                      </span>
+                      {timeAgo(h.updatedAt, now)}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="px-5 py-2 text-sm text-ink-3">Nothing handed in yet.</p>
+          )}
         </Card>
       </div>
 
@@ -265,10 +293,24 @@ export default async function LearnerPage({ params }: { params: Promise<{ id: st
             <ul className="max-h-[26rem] divide-y divide-line overflow-y-auto border-t border-line">
               {data.events.map((e) => (
                 <li key={e.id} className="flex items-center gap-3 px-5 py-2 text-sm">
-                  <span className={clsx("size-2 shrink-0 rounded-full", e.kind === "lesson_complete" ? "bg-signal" : "bg-ink/20")} aria-hidden />
+                  <span
+                    className={clsx(
+                      "size-2 shrink-0 rounded-full",
+                      e.kind === "lesson_complete" ? "bg-signal" : e.kind === "exercise_pass" ? "bg-good" : e.kind === "exercise_fail" ? "bg-bad" : e.kind === "solution_view" ? "bg-grad" : "bg-ink/20",
+                    )}
+                    aria-hidden
+                  />
                   <span className="flex min-w-0 flex-1 gap-1">
                     <span className="truncate text-ink">{lessonTitle(e.lessonId)}</span>
-                    <span className="shrink-0 text-ink-3">· {e.kind === "lesson_complete" ? "completed" : `step ${e.step + 1}`}</span>
+                    <span className="shrink-0 text-ink-3">· {e.kind === "lesson_complete"
+                        ? "completed"
+                        : e.kind === "exercise_pass"
+                          ? `step ${e.step + 1} · exercise passed`
+                          : e.kind === "exercise_fail"
+                            ? `step ${e.step + 1} · exercise check failed`
+                            : e.kind === "solution_view"
+                              ? `step ${e.step + 1} · opened the solution`
+                              : `step ${e.step + 1}`}</span>
                   </span>
                   <span className="shrink-0 font-mono text-[11px] text-ink-3">{fmtDateTime(e.at)}</span>
                 </li>

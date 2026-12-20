@@ -3,7 +3,7 @@
  * Run `npm run db:generate` after editing to create a migration in ./drizzle.
  */
 
-import { bigserial, boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
+import { bigserial, boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 
@@ -203,11 +203,51 @@ export const events = pgTable(
     anonId: text("anon_id"),
     lessonId: text("lesson_id").notNull(),
     step: integer("step").notNull().default(0),
-    /** step_view | lesson_complete */
+    /** step_view | lesson_complete | exercise_pass | exercise_fail | solution_view */
     kind: text("kind").notNull(),
+    /** for exercise events: the exercise's key ("<lesson id>:<hash>") */
+    detail: text("detail"),
     at: ts("at").notNull().defaultNow(),
   },
-  (t) => [index("events_lesson_idx").on(t.lessonId, t.kind), index("events_at_idx").on(t.at)],
+  (t) => [index("events_lesson_idx").on(t.lessonId, t.kind), index("events_at_idx").on(t.at), index("events_detail_idx").on(t.detail)],
+);
+
+/** One graded milestone in a submission: the learner's code and what the tests said. */
+export type SubmittedMilestone = {
+  key: string;
+  n: string;
+  title: string;
+  code: string;
+  passed: boolean;
+  /** first line of the failure, when it failed */
+  message: string | null;
+  /** they opened the solution at some point */
+  solutionViewed: boolean;
+};
+
+/**
+ * A learner's project, as they handed it in: every milestone's code, re-checked in the
+ * browser at submit time, plus a short reflection. One per learner per project; handing it in
+ * again replaces it (version counts up).
+ */
+export const projectSubmissions = pgTable(
+  "project_submissions",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** "<chapter>/project" */
+    lessonId: text("lesson_id").notNull(),
+    milestones: jsonb("milestones").$type<SubmittedMilestone[]>().notNull().default([]),
+    passed: integer("passed").notNull().default(0),
+    total: integer("total").notNull().default(0),
+    reflection: text("reflection").notNull().default(""),
+    version: integer("version").notNull().default(1),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("project_submissions_user_lesson").on(t.userId, t.lessonId), index("project_submissions_lesson_idx").on(t.lessonId, t.updatedAt)],
 );
 
 /* ───────────── email + infra ───────────── */

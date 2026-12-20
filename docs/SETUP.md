@@ -121,6 +121,16 @@ Code typed into lesson cells, exercises and the playground is saved on the devic
 - Limits: 100,000 characters per cell, about 2,000 cells per account.
 - The playground shows where its code is: "Saved on this device" when signed out, "Saved to your account" when synced.
 
+## Projects
+
+Each chapter ends with a project: a lesson whose exercises are its graded milestones (each has hidden tests).
+
+- **In the lesson**, every Check on an exercise is recorded (passed or failed), and so is opening a solution. Signed-out learners count too, by their anonymous id.
+- **Hand-in page** (`/projects/<chapter>`): "Check all milestones" re-runs the whole project in the learner's browser, the way the lesson runs it: the setup, then every code cell in order with their latest code, and each exercise's tests right after it. A cell still running after 30 seconds stops the check. Then they can add a note and hand it in. Handing in again replaces the last one (the version counts up). Handing in with every milestone passing also marks the project, and so the chapter, done.
+- **Your projects** (`/projects`) shows all ten with their state.
+- **Admin → Projects**: per project, who tried it and who handed it in; per milestone, the pass rate, first-try passes, checks per learner and solution peeks (the hardest milestone is highlighted once 3+ learners tried it); every hand-in with its code and note. A learner's page lists their hand-ins.
+- Tests run in the learner's browser, so a determined learner could fake a pass. The code is kept with every hand-in, so it can be read.
+
 ## How sign-in works
 
 | Method | Flow |

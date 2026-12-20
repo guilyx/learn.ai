@@ -6,8 +6,8 @@
  * learner's events; signed-in events are linked to the account on the server.
  */
 
-type Kind = "step_view" | "lesson_complete";
-type Ev = { kind: Kind; lessonId: string; step: number };
+type Kind = "step_view" | "lesson_complete" | "exercise_pass" | "exercise_fail" | "solution_view";
+type Ev = { kind: Kind; lessonId: string; step: number; detail?: string };
 
 const ANON_KEY = "learnai:anon";
 let queue: Ev[] = [];
@@ -40,9 +40,10 @@ function flush() {
   if (queue.length) flush();
 }
 
-export function track(kind: Kind, lessonId: string, step = 0) {
+/** detail: for exercise events, the exercise's key. */
+export function track(kind: Kind, lessonId: string, step = 0, detail?: string) {
   if (typeof window === "undefined") return;
-  queue.push({ kind, lessonId, step });
+  queue.push(detail ? { kind, lessonId, step, detail } : { kind, lessonId, step });
   if (!hooked) {
     hooked = true;
     document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && flush());

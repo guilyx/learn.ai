@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export const GET = route(async () => {
   const { user } = await requireUser();
   const db = await getDb();
-  const [passkeys, sessions, progress, state, code, events, emails, notifications] = await Promise.all([
+  const [passkeys, sessions, progress, state, code, events, emails, notifications, projects] = await Promise.all([
     db.select({ name: schema.passkeys.name, createdAt: schema.passkeys.createdAt, lastUsedAt: schema.passkeys.lastUsedAt, deviceType: schema.passkeys.deviceType, backedUp: schema.passkeys.backedUp }).from(schema.passkeys).where(eq(schema.passkeys.userId, user.id)),
     db.select({ createdAt: schema.sessions.createdAt, lastSeenAt: schema.sessions.lastSeenAt, userAgent: schema.sessions.userAgent, method: schema.sessions.method }).from(schema.sessions).where(eq(schema.sessions.userId, user.id)),
     db.select().from(schema.progress).where(eq(schema.progress.userId, user.id)),
@@ -18,6 +18,7 @@ export const GET = route(async () => {
     db.select({ kind: schema.events.kind, lessonId: schema.events.lessonId, step: schema.events.step, at: schema.events.at }).from(schema.events).where(eq(schema.events.userId, user.id)),
     db.select({ template: schema.emails.template, subject: schema.emails.subject, status: schema.emails.status, createdAt: schema.emails.createdAt }).from(schema.emails).where(eq(schema.emails.userId, user.id)),
     db.select({ kind: schema.notifications.kind, title: schema.notifications.title, body: schema.notifications.body, createdAt: schema.notifications.createdAt, readAt: schema.notifications.readAt }).from(schema.notifications).where(eq(schema.notifications.userId, user.id)),
+    db.select().from(schema.projectSubmissions).where(eq(schema.projectSubmissions.userId, user.id)),
   ]);
   const data = {
     exportedAt: new Date().toISOString(),
@@ -30,6 +31,7 @@ export const GET = route(async () => {
     events,
     emails,
     notifications,
+    projects,
   };
   return new Response(JSON.stringify(data, null, 2), {
     headers: {

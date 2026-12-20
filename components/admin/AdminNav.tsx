@@ -32,6 +32,16 @@ export const ADMIN_LINKS = [
     ),
   },
   {
+    href: "/admin/projects",
+    label: "Projects",
+    icon: icon(
+      <>
+        <path d="M4 4.5h12v11H4z" />
+        <path d="M7 8.5l2 2-2 2M10.5 12.5H13" />
+      </>,
+    ),
+  },
+  {
     href: "/admin/learners",
     label: "Learners",
     icon: icon(

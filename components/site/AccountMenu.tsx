@@ -57,6 +57,7 @@ export function AccountMenu() {
           {[
             { href: "/learn", label: "Your journey" },
             { href: "/plan", label: "Study plan & reminders" },
+            { href: "/projects", label: "Your projects" },
             { href: "/account", label: "Account & passkeys" },
             ...(user.role === "admin" ? [{ href: "/admin", label: "Admin" }] : []),
           ].map((l) => (

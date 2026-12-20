@@ -21,6 +21,8 @@ export function latestCode(to: string) {
   return mail.text.match(/code is (\d{3}) (\d{3})/)!.slice(1).join("");
 }
 
+const rnd = () => Math.floor(Math.random() * 250) + 1;
+
 export const uniqueEmail = (tag: string) => `${tag}+${Date.now()}${Math.floor(Math.random() * 1000)}@example.com`;
 
 /** A Chrome virtual authenticator, so passkey ceremonies complete without a human. */
@@ -39,6 +41,9 @@ export const me = (page: Page) =>
 
 /** Sign in (or up) with an email code; declines the passkey prompt if it appears. */
 export async function emailSignIn(page: Page, email: string, { declinePasskey = true } = {}) {
+  // Each test browser is its own "learner network": the suite signs in far more often than the
+  // per-address limit on sign-in emails (30 an hour) allows from one place.
+  await page.context().setExtraHTTPHeaders({ "x-forwarded-for": `10.${rnd()}.${rnd()}.${rnd()}` });
   await page.goto("/signin");
   await page.fill("#email", email);
   await page.getByRole("button", { name: "Email me a code" }).click();
