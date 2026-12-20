@@ -68,7 +68,7 @@ export async function sendEmail({
       error = (e as Error).message;
     }
   } else if (env.emailTransport === "file") {
-    const dir = path.join(process.cwd(), ".data", "outbox");
+    const dir = process.env.EMAIL_OUTBOX_DIR ?? path.join(process.cwd(), ".data", "outbox");
     await fs.mkdir(dir, { recursive: true });
     await fs.writeFile(path.join(dir, `${Date.now()}-${id}.json`), JSON.stringify({ to, template, ...email }, null, 2));
   } else {

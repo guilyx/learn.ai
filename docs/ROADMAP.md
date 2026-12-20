@@ -1,6 +1,7 @@
 # Roadmap
 
-Phase 1 (this release) is the content and the learning experience. Progress lives in `localStorage` behind `lib/progress.ts`, so nothing else needs to change when accounts arrive.
+- **Phase 1 (done):** the content and the learning experience.
+- **Phase 2 (done):** accounts, database, email and admin, mostly as planned below. Setup and deploy steps: [SETUP.md](SETUP.md). Not built yet from this plan: project submissions and email open tracking.
 
 ## Phase 2: accounts, database, email, admin
 
@@ -44,7 +45,8 @@ Phase 1 (this release) is the content and the learning experience. Progress live
 
 ## Later
 
+- Sync exercise code across devices (the `code_saves` table is ready; the client still saves code locally only).
+- Project submissions with pass rates per milestone in the admin.
 - Placement quiz to suggest a start chapter.
-- Light theme.
 - Spaced-repetition review cards built from each lesson's quizzes.
 - Shareable project showcase pages.

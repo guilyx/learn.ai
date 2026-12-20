@@ -24,6 +24,7 @@ Open http://localhost:3000.
 ```bash
 npm run typecheck        # TypeScript
 npm run check:content    # compile, render and run the Python of every lesson
+npm run test:e2e         # accounts end to end (passkeys via a virtual authenticator)
 npm run build            # production build (all lesson pages are static)
 ```
 
@@ -40,7 +41,11 @@ components/code/                 Python runtime, code cells, notebook
 components/viz/kit/              shared parts for interactive visuals
 components/viz/<chapter>/        each chapter's visuals
 lib/mdx/                         MDX pipeline (remark-lesson turns fences into steps/cells)
-lib/progress.ts                  learner progress (localStorage for now)
+lib/progress.ts, lib/sync.tsx    learner progress (localStorage, synced to the account when signed in)
+lib/db/                          Drizzle schema + connection (Postgres, or embedded PGlite locally)
+lib/auth/                        sessions, email codes, passkeys (WebAuthn), QR sign-in, rate limits
+lib/email/                       templates + transport (Resend / console / file)
+app/api/                         auth, progress, events, account, cron, admin endpoints
 public/py-worker.js              Pyodide worker
 ```
 
@@ -52,6 +57,11 @@ The "Chart" palette is defined in OKLCH and checked for contrast and colour blin
 
 Read [docs/CONTENT_GUIDE.md](docs/CONTENT_GUIDE.md). Chapter 1 is the reference implementation.
 
-## What's next
+## Accounts, email and admin
 
-Accounts (email + passkeys + QR sign-in), a Postgres database, email and an admin dashboard are planned in [docs/ROADMAP.md](docs/ROADMAP.md).
+- Sign in with a **passkey**, an **email code**, or by **scanning a QR code** with a phone that's already signed in. No passwords.
+- Progress syncs to the account and across devices; signed-out learners keep everything locally.
+- Branded emails (codes, welcome, chapter complete, weekly digest, reminders) through Resend, with one-click unsubscribe.
+- `/admin` for admins: learners, a step-by-step content funnel, email log and system status.
+
+Setup, environment variables and deploying to Vercel: [docs/SETUP.md](docs/SETUP.md).

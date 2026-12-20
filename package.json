@@ -12,7 +12,8 @@
     "palette": "tsx scripts/palette.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/db-migrate.ts",
-    "vercel-build": "tsx scripts/db-migrate.ts --if-configured && next build"
+    "vercel-build": "tsx scripts/db-migrate.ts --if-configured && next build",
+    "test:e2e": "playwright test --trace off"
   },
   "dependencies": {
     "@codemirror/lang-python": "^6.2.1",
@@ -46,6 +47,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@playwright/test": "^1.63.0",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/mdx": "^2.0.14",
     "@types/node": "^26.6.12",
