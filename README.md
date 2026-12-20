@@ -44,7 +44,8 @@ lib/mdx/                         MDX pipeline (remark-lesson turns fences into s
 lib/progress.ts, lib/sync.tsx    learner progress (localStorage, synced to the account when signed in)
 lib/db/                          Drizzle schema + connection (Postgres, or embedded PGlite locally)
 lib/auth/                        sessions, email codes, passkeys (WebAuthn), QR sign-in, rate limits
-lib/email/                       templates + transport (Resend / console / file)
+lib/email/                       templates, queue, scheduler (tick), audiences, transport (Resend / console / file)
+lib/plan.ts                      study plan generator (shared by /plan and the emails)
 app/api/                         auth, progress, events, account, cron, admin endpoints
 public/py-worker.js              Pyodide worker
 ```
@@ -61,7 +62,8 @@ Read [docs/CONTENT_GUIDE.md](docs/CONTENT_GUIDE.md). Chapter 1 is the reference 
 
 - Sign in with a **passkey**, an **email code**, or by **scanning a QR code** with a phone that's already signed in. No passwords.
 - Progress syncs to the account and across devices; signed-out learners keep everything locally.
-- Branded emails (codes, welcome, chapter complete, weekly digest, reminders) through Resend, with one-click unsubscribe.
+- Study plans: pick your days and session length, see the whole course on a calendar with a finish date, get reminders at your time and "your week" every Monday.
+- An email platform: queue with retries, a scheduler that never double-sends, admin campaigns with audiences, Resend webhooks with bounce/complaint suppression, one-click unsubscribe.
 - `/admin` for admins: learners, a step-by-step content funnel, email log and system status.
 
 Setup, environment variables and deploying to Vercel: [docs/SETUP.md](docs/SETUP.md).

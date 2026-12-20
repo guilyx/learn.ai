@@ -42,14 +42,49 @@ npm run build
    | `EMAIL_FROM` | e.g. `learn.ai <hello@your-domain.com>` (must be on the verified domain) |
    | `ADMIN_EMAILS` | Your email(s), comma-separated |
    | `CRON_SECRET` | `openssl rand -hex 32`. Vercel Cron sends it to `/api/cron/*`. |
+   | `RESEND_WEBHOOK_SECRET` | The signing secret of the Resend webhook (step 5) |
 
-4. **Deploy.** `vercel.json` schedules the weekly digest (Monday morning) and the daily reminder check.
+4. **Deploy.** `vercel.json` runs the email scheduler once a day as a backstop (see "Email" below for timing).
+5. **Resend webhook (recommended).** In Resend → Webhooks, add `https://your-domain.com/api/webhooks/resend` with the events `email.delivered`, `email.bounced`, `email.complained`, `email.opened`, `email.clicked`, and put its signing secret in `RESEND_WEBHOOK_SECRET`. Bounces and spam complaints then stop all non-essential mail to that address automatically.
 
 ### Things to know
 
 - **Passkeys belong to a domain.** A passkey made on a preview URL won't work on production and vice versa. Email codes always work.
 - **Without `RESEND_API_KEY`** nothing is sent; emails are logged (visible in Admin → Email). Fine for previews.
 - **Changing the schema:** edit `lib/db/schema.ts`, run `npm run db:generate`, commit the new file in `drizzle/`. The next deploy applies it.
+
+## Email
+
+### What goes out, and when
+
+| Email | When | Can be turned off |
+| --- | --- | --- |
+| Sign-in code / link | Immediately, when asked | No |
+| Welcome, new sign-in alert | Immediately | No |
+| Study reminder | On the learner's study days, at the time they picked, in their time zone. Skipped if they already studied that day. | "Study reminders" |
+| Your week | Monday morning (08:00–20:00 local), this week's lessons from their plan | "Your week" |
+| Weekly summary | Monday morning, for learners without a plan who learned something that week | "Progress" |
+| Chapter complete | When a project is finished | "Progress" |
+| Come back | Once, 7–30 days after stopping mid-lesson; never more than every 14 days | "Reminders" (nudges) |
+| Campaigns | Written and sent from Admin → Email → Campaigns | "New chapters" (news) |
+
+Every optional email has a signed unsubscribe link and one-click unsubscribe headers. Addresses that hard-bounce or mark us as spam are suppressed for everything except sign-in codes; an admin can lift that from the learner's page.
+
+### How sending works
+
+Everything except sign-in codes goes through a queue (`email_queue`). A scheduler, the **tick**, decides what's due (reminders, plans, digests, nudges, scheduled campaigns), adds it to the queue with a de-duplication key, then sends what's due with retries (1, 2, 4, 8 minutes, then gives up and shows it as failed in Admin → Email → Queue). Because of the keys, running the tick more often never sends anything twice.
+
+The tick runs from three places:
+
+1. **Site traffic.** Every page load runs it in the background, at most once a minute across all servers (`EMAIL_TICK_ON_TRAFFIC=0` turns this off).
+2. **Vercel Cron**, once a day (`vercel.json`). Vercel's Hobby plan only allows daily cron jobs. On Pro, change the schedule to `*/15 * * * *` so reminders are on time even when nobody is on the site.
+3. **Any external scheduler** (cron-job.org, GitHub Actions, Upstash…): `GET https://your-domain.com/api/cron/tick` with `Authorization: Bearer $CRON_SECRET`, every 5–15 minutes.
+
+Reminders are sent if the tick runs within 3 hours after the chosen time, so a quiet hour doesn't lose them; later than that, the day is skipped.
+
+### Sending domain
+
+In Resend, add and verify your domain (it gives you the SPF, DKIM and return-path DNS records to add). Use an address on that domain in `EMAIL_FROM`. Opens and clicks only show up if you enable tracking for the domain in Resend.
 
 ## How sign-in works
 
