@@ -3,6 +3,7 @@ import { Logo } from "@/components/brand/Logo";
 import { LevelSwitcher } from "./LevelSwitcher";
 import { NavLinks } from "./NavLinks";
 import { ThemeToggle } from "./ThemeToggle";
+import { AccountMenu } from "./AccountMenu";
 
 export function SiteHeader() {
   return (
@@ -14,7 +15,10 @@ export function SiteHeader() {
         <NavLinks />
         <div className="ml-auto flex items-center gap-2">
           <ThemeToggle />
-          <LevelSwitcher />
+          <span className="hidden sm:block">
+            <LevelSwitcher />
+          </span>
+          <AccountMenu />
         </div>
       </div>
     </header>
