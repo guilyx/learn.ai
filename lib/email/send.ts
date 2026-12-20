@@ -47,7 +47,11 @@ export async function sendEmail({
           html: email.html,
           text: email.text,
           headers: unsubscribeUrl
-            ? { "List-Unsubscribe": `<${unsubscribeUrl}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" }
+            ? {
+                // One-click unsubscribe (RFC 8058) posts to the API; the footer link opens a confirmation page.
+                "List-Unsubscribe": `<${unsubscribeUrl.replace("/email/unsubscribe", "/api/email/unsubscribe")}>`,
+                "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+              }
             : undefined,
         }),
       });

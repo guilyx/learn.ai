@@ -9,6 +9,7 @@ import { LessonComplete } from "./LessonComplete";
 import { LevelSwitcher } from "@/components/site/LevelSwitcher";
 import { ThemeToggle } from "@/components/site/ThemeToggle";
 import { progress } from "@/lib/progress";
+import { track } from "@/lib/track";
 
 export interface PlayerProps {
   lessonId: string;
@@ -42,6 +43,7 @@ export function LessonPlayer({ lessonId, chapter, lesson, steps, setup, next, ch
 
   useEffect(() => {
     progress.visit(lessonId, current);
+    track("step_view", lessonId, current);
     const url = new URL(window.location.href);
     if (current > 0) url.searchParams.set("s", String(current));
     else url.searchParams.delete("s");
@@ -70,6 +72,7 @@ export function LessonPlayer({ lessonId, chapter, lesson, steps, setup, next, ch
     if (current < total - 1) go(current + 1);
     else {
       progress.complete(lessonId);
+      track("lesson_complete", lessonId, current);
       setFinished(true);
     }
   }, [blocked, current, total, go, lessonId]);

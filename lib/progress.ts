@@ -26,6 +26,8 @@ const EMPTY: ProgressState = { v: 1, level: null, completed: {}, last: null };
 let state: ProgressState = EMPTY;
 let loaded = false;
 const listeners = new Set<() => void>();
+/** Fired only for changes made on this device (not for state pulled from the server). */
+const localListeners = new Set<(s: ProgressState) => void>();
 
 function load() {
   if (loaded || typeof window === "undefined") return;
@@ -48,15 +50,38 @@ function emit() {
   listeners.forEach((l) => l());
 }
 
-function update(fn: (s: ProgressState) => ProgressState) {
-  load();
-  state = fn(state);
+function write(next: ProgressState) {
+  state = next;
   try {
     window.localStorage.setItem(KEY, JSON.stringify(state));
   } catch {
     /* private mode / quota — progress just won't persist */
   }
   emit();
+}
+
+function update(fn: (s: ProgressState) => ProgressState) {
+  load();
+  write(fn(state));
+  localListeners.forEach((l) => l(state));
+}
+
+/** Current progress (loads from localStorage on first call). */
+export function getProgress() {
+  load();
+  return state;
+}
+
+/** Subscribe to changes made on this device. Used by the account sync. */
+export function onLocalProgressChange(cb: (s: ProgressState) => void) {
+  localListeners.add(cb);
+  return () => localListeners.delete(cb);
+}
+
+/** Replace local progress with a merged copy from the server (doesn't trigger a sync back). */
+export function applyRemoteProgress(next: ProgressState) {
+  load();
+  write(next);
 }
 
 function subscribe(listener: () => void) {
