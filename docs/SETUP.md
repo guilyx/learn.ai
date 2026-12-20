@@ -86,6 +86,30 @@ Reminders are sent if the tick runs within 3 hours after the chosen time, so a q
 
 In Resend, add and verify your domain (it gives you the SPF, DKIM and return-path DNS records to add). Use an address on that domain in `EMAIL_FROM`. Opens and clicks only show up if you enable tracking for the domain in Resend.
 
+## In-app notifications
+
+The bell in the header. It shows the same kinds of message as email, and learners choose each channel per kind on their account page (Email / In app).
+
+| Notice | When | Switch |
+| --- | --- | --- |
+| Welcome, new sign-in | At sign-up; when a phone signs in a computer by QR code | Always on |
+| Study reminder | Same rule as the email. Gone at the end of that day. | "Study reminders" |
+| Your week | Monday morning. Gone after a week. | "Your week" |
+| Weekly summary | Monday morning, learners without a plan. Gone after a week. | "Progress" |
+| Chapter done | When a project is finished | "Progress" |
+| Campaigns | When a campaign set to "In the app" goes out | The campaign's category |
+
+Come-back nudges stay email-only: the bell can't reach someone who's away.
+
+How it works:
+
+- One row per learner per notice (`notifications`), with a de-duplication key like the email queue, so the scheduler can run as often as it likes.
+- The bell checks every minute while the tab is visible, and right away when the tab gets focus or a chapter is finished. Anything new that arrives while someone is on the site also pops up in the corner for 8 seconds.
+- Lesson pages have no bell and no pop-ups, so nothing interrupts a lesson.
+- A campaign's bell notice shows the subject and preheader. A click opens the full message at `/notifications/<id>`, personalised when it was sent.
+- Admin: a campaign can go by email, in the app, or both. Its page shows how many got it in the app and how many opened it there.
+- The scheduler cleans up: read notices after 90 days, expired ones after 7, everything after 180.
+
 ## How sign-in works
 
 | Method | Flow |

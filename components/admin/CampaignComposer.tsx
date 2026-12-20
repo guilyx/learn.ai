@@ -3,12 +3,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
-import type { Audience, EmailCategory } from "@/lib/db/schema";
+import type { Audience, Channel, EmailCategory } from "@/lib/db/schema";
 import { CHAPTERS, type Level } from "@/content/curriculum";
 import { AUDIENCE_LEVELS, CATEGORIES, CATEGORY_INFO, audienceSummary, levelName } from "@/lib/admin/email-meta";
 import { Card } from "./ui";
 import { EmailPreview } from "./EmailPreview";
 import { LocalTime } from "./LocalTime";
+import { KindIcon } from "@/components/notifications/parts";
 
 export type ComposerInitial = {
   id: string | null;
@@ -17,13 +18,14 @@ export type ComposerInitial = {
   preheader: string;
   body: string;
   category: EmailCategory;
+  channels: Channel[];
   audience: Audience;
   status: "draft" | "scheduled";
   scheduledAt: string | null;
   updatedAt: string | null;
 };
 
-type Preview = { subject: string; preheader: string; html: string; text: string; recipients: number; audience: string };
+type Preview = { subject: string; preheader: string; html: string; text: string; recipients: number; appRecipients: number; channels: Channel[]; audience: string };
 
 /* ───────────── audience form ───────────── */
 
@@ -111,10 +113,15 @@ export function CampaignComposer({ initial, adminEmail }: { initial: ComposerIni
   const [preheader, setPreheader] = useState(initial.preheader);
   const [body, setBody] = useState(initial.body);
   const [category, setCategory] = useState<EmailCategory>(initial.category);
+  const [channels, setChannels] = useState<Channel[]>(initial.channels.length ? initial.channels : ["email"]);
+  const toggleChannel = (c: Channel) => setChannels((cur) => (cur.includes(c) ? (cur.length > 1 ? cur.filter((x) => x !== c) : cur) : (["email", "app"] as const).filter((x) => x === c || cur.includes(x))));
   const [aud, setAud] = useState<AudienceForm>(() => fromAudience(initial.audience));
   const setA = (patch: Partial<AudienceForm>) => setAud((a) => ({ ...a, ...patch }));
 
-  const payload = useMemo(() => ({ name, subject, preheader, body, category, audience: toAudience(aud) }), [name, subject, preheader, body, category, aud]);
+  const payload = useMemo(
+    () => ({ name, subject, preheader, body, category, channels, audience: toAudience(aud) }),
+    [name, subject, preheader, body, category, channels, aud],
+  );
   const json = JSON.stringify(payload);
   const [saved, setSaved] = useState(json);
   const dirty = json !== saved;
@@ -209,7 +216,9 @@ export function CampaignComposer({ initial, adminEmail }: { initial: ComposerIni
   const onTest = () =>
     act("test", async () => {
       const r = await api<{ status: string }>(`/api/admin/campaigns/${id ?? "new"}/test`, payload);
-      return r.status === "sent" ? `Test sent to ${adminEmail}.` : `Test logged (no RESEND_API_KEY). It's in the email log for ${adminEmail}.`;
+      const bell = channels.includes("app") ? " A copy is in your bell too." : "";
+      if (r.status === "app") return "Test is in your bell (top right of the site).";
+      return r.status === "sent" ? `Test sent to ${adminEmail}.${bell}` : `Test logged (no RESEND_API_KEY). It's in the email log for ${adminEmail}.${bell}`;
     });
 
   const openSchedule = () => {
@@ -257,7 +266,15 @@ export function CampaignComposer({ initial, adminEmail }: { initial: ComposerIni
       router.refresh();
     });
 
-  const recipients = preview?.recipients ?? null;
+  const byEmail = channels.includes("email");
+  const inApp = channels.includes("app");
+  const recipients = preview ? (byEmail ? preview.recipients : 0) : null;
+  const appRecipients = preview ? (inApp ? preview.appRecipients : 0) : null;
+  const reachNone = recipients === 0 && appRecipients === 0;
+  const reachText =
+    recipients === null || appRecipients === null
+      ? "everyone who matches"
+      : [byEmail && `${plural(recipients, "learner")} by email`, inApp && `${plural(appRecipients, "learner")} in the app`].filter(Boolean).join(" and ");
   const ready = subject.trim() !== "" && body.trim() !== "";
   const info = CATEGORY_INFO[category];
 
@@ -319,6 +336,42 @@ export function CampaignComposer({ initial, adminEmail }: { initial: ComposerIni
                 className={clsx(input, "h-11")}
               />
             </Field>
+            <fieldset>
+              <legend className="text-sm font-medium text-ink">Send it</legend>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {(
+                  [
+                    ["email", "By email"],
+                    ["app", "In the app"],
+                  ] as const
+                ).map(([c, label]) => {
+                  const on = channels.includes(c);
+                  return (
+                    <button
+                      key={c}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => toggleChannel(c)}
+                      title={on && channels.length === 1 ? "Keep at least one" : undefined}
+                      className={clsx(
+                        "inline-flex h-8 items-center gap-2 rounded-full border px-3 text-[13px] font-medium transition",
+                        on ? "border-ink bg-ink text-bg" : "border-line-strong text-ink-2 hover:border-ink-3 hover:text-ink",
+                      )}
+                    >
+                      <span aria-hidden>{on ? "✓" : "+"}</span>
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-1.5 text-xs text-ink-3">
+                {channels.length === 2
+                  ? "An email, and a notice in the bell that opens the full message on the site."
+                  : channels[0] === "app"
+                    ? "Only in the bell: no email goes out. Good for small news."
+                    : "Only by email."}
+              </p>
+            </fieldset>
             <Field label="Category" htmlFor="campaign-category">
               <select id="campaign-category" value={category} onChange={(e) => setCategory(e.target.value as EmailCategory)} className={clsx(input, "h-11")}>
                 {CATEGORIES.map((c) => (
@@ -336,7 +389,7 @@ export function CampaignComposer({ initial, adminEmail }: { initial: ComposerIni
               >
                 {info.switch ? (
                   <>
-                    Learners who switched off <span className="font-medium text-ink">“{info.switch}”</span> in their email settings won&apos;t get it, and the
+                    Learners who switched off <span className="font-medium text-ink">“{info.switch}”</span> in their settings won&apos;t get it (by email, in the app, or both, per switch), and the email
                     footer&apos;s unsubscribe link turns that switch off. {info.hint}
                   </>
                 ) : (
@@ -488,8 +541,9 @@ export function CampaignComposer({ initial, adminEmail }: { initial: ComposerIni
             </fieldset>
 
             <p className="rounded-xl bg-surface-2 px-3.5 py-2.5 text-xs leading-relaxed text-ink-3">
-              Always left out: addresses that aren&apos;t verified, addresses suppressed after a bounce or spam report
-              {info.switch ? <>, and anyone who switched off “{info.switch}”</> : null}. Admins are included, so you get a copy.
+              Always left out of the email: addresses that aren&apos;t verified and addresses suppressed after a bounce or spam report.
+              {info.switch ? <> Anyone who switched off “{info.switch}” misses it on that channel (email, app, or both).</> : null} Admins are included, so you get a
+              copy.
             </p>
           </div>
         </Card>
@@ -508,19 +562,24 @@ export function CampaignComposer({ initial, adminEmail }: { initial: ComposerIni
             )
           }
         >
-          <div className="flex items-end justify-between gap-4">
-            <div className="min-w-0">
-              <p
-                className={clsx("font-mono text-4xl font-semibold tracking-tight text-ink tabular-nums transition-opacity", previewing && "opacity-50")}
-                aria-live="polite"
-              >
-                {recipients === null ? "—" : recipients.toLocaleString("en")}
-              </p>
-              <p className="mt-1 text-sm text-ink-2">
-                {recipients === 1 ? "learner matches" : "learners match"} <span className="text-ink-3">· {audienceSummary(payload.audience)}</span>
-              </p>
-            </div>
+          <div className={clsx("flex flex-wrap items-end gap-x-10 gap-y-3 transition-opacity", previewing && "opacity-50")} aria-live="polite">
+            {byEmail && (
+              <div>
+                <p className="font-mono text-4xl font-semibold tracking-tight text-ink tabular-nums">{recipients === null ? "—" : recipients.toLocaleString("en")}</p>
+                <p className="mt-1 text-sm text-ink-2">by email</p>
+              </div>
+            )}
+            {inApp && (
+              <div>
+                <p className="font-mono text-4xl font-semibold tracking-tight text-ink tabular-nums">{appRecipients === null ? "—" : appRecipients.toLocaleString("en")}</p>
+                <p className="mt-1 text-sm text-ink-2">in the app</p>
+              </div>
+            )}
           </div>
+          <p className="mt-2 text-sm text-ink-3">
+            Learners who match: {audienceSummary(payload.audience)}
+            {byEmail && inApp ? ". The two counts differ when someone has switched off one of them." : "."}
+          </p>
 
           <div className="mt-4 flex flex-wrap gap-2">
             <button type="button" onClick={onSave} disabled={busy !== null || (!!id && !dirty)} className={btnLine}>
@@ -544,7 +603,7 @@ export function CampaignComposer({ initial, adminEmail }: { initial: ComposerIni
                 setPanel("send");
                 setMsg(null);
               }}
-              disabled={busy !== null || !ready || recipients === 0}
+              disabled={busy !== null || !ready || reachNone}
               className={btnPrimary}
             >
               Send now
@@ -579,13 +638,16 @@ export function CampaignComposer({ initial, adminEmail }: { initial: ComposerIni
           {panel === "send" && (
             <Panel onClose={() => setPanel(null)} tone="signal">
               <p className="text-sm text-ink">
-                Send <span className="font-semibold">“{subject}”</span> to{" "}
-                <span className="font-semibold">{recipients === null ? "everyone who matches" : plural(recipients, "learner")}</span> now?
+                Send <span className="font-semibold">“{subject}”</span> to <span className="font-semibold">{reachText}</span> now?
               </p>
-              <p className="mt-1 text-xs text-ink-3">The first 200 go out right away, the rest on the next scheduler runs. Sent mail can&apos;t be recalled.</p>
+              <p className="mt-1 text-xs text-ink-3">
+                {inApp && "It appears in their bell straight away. "}
+                {byEmail && "The first 200 emails go out right away, the rest on the next scheduler runs. "}
+                It can&apos;t be recalled.
+              </p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <button type="button" onClick={onSend} disabled={busy !== null || previewing} className={btnPrimary}>
-                  {busy === "send" ? "Sending…" : recipients === null ? "Send" : `Send to ${plural(recipients, "learner")}`}
+                  {busy === "send" ? "Sending…" : "Send now"}
                 </button>
                 <button type="button" onClick={() => setPanel(null)} className={btnLine}>
                   Not yet
@@ -648,7 +710,25 @@ export function CampaignComposer({ initial, adminEmail }: { initial: ComposerIni
           </div>
         </Card>
 
-        <Card title="Preview" subtitle={`As ${adminEmail} would get it: {{name}} and the unsubscribe link are filled in for you.`}>
+        {inApp && (
+          <Card title="In the app" subtitle="How it shows in the bell. A click opens the full message on the site.">
+            <div className="rounded-2xl border border-line-strong bg-surface-2 p-1.5">
+              <div className="flex items-start gap-3 rounded-xl px-3 py-2.5">
+                <KindIcon kind="campaign" />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[14.5px] leading-snug font-semibold text-ink">{preview?.subject || subject || "Your subject"}</span>
+                  <span className="mt-0.5 line-clamp-2 block text-[13px] leading-snug text-ink-3">
+                    {preview?.preheader || preheader || "Your preheader shows here: write one, it's the line people read first."}
+                  </span>
+                  <span className="mt-1 block text-[11.5px] text-ink-3">just now · News</span>
+                </span>
+                <span className="mt-1.5 size-2 shrink-0 rounded-full bg-signal" aria-hidden />
+              </div>
+            </div>
+          </Card>
+        )}
+
+        <Card title={byEmail ? "Preview" : "The message"} subtitle={`As ${adminEmail} would get it: {{name}} and the unsubscribe link are filled in for you.`}>
           <EmailPreview
             subject={preview?.subject ?? subject}
             preheader={preview?.preheader ?? preheader}

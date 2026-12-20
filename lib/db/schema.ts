@@ -25,6 +25,17 @@ export const DEFAULT_EMAIL_PREFS: Required<EmailPrefs> = { progress: true, nudge
 /** Older rows predate some keys: fill them in. */
 export const prefsOf = (p: EmailPrefs | null | undefined): Required<EmailPrefs> => ({ ...DEFAULT_EMAIL_PREFS, ...(p ?? {}) });
 
+/**
+ * In-app notification switches (the bell). Same categories as email, minus nudges: a
+ * "come back" note only makes sense where you'd see it while away, so it stays email-only.
+ */
+export type AppPrefs = { progress: boolean; news: boolean; reminders: boolean; plan: boolean };
+export const DEFAULT_APP_PREFS: AppPrefs = { progress: true, news: true, reminders: true, plan: true };
+export const appPrefsOf = (p: Partial<AppPrefs> | null | undefined): AppPrefs => ({ ...DEFAULT_APP_PREFS, ...(p ?? {}) });
+
+/** Where something can reach a learner. */
+export type Channel = "email" | "app";
+
 /** A learner's study rhythm. days: 0 = Sunday … 6 = Saturday. reminderTime: "HH:MM" local, or null. */
 export type StudyPlan = { days: number[]; minutes: number; reminderTime: string | null; startedAt: number };
 
@@ -43,6 +54,7 @@ export const users = pgTable("users", {
   role: text("role").notNull().default("learner"),
   emailVerifiedAt: ts("email_verified_at"),
   emailPrefs: jsonb("email_prefs").$type<EmailPrefs>().notNull().default(DEFAULT_EMAIL_PREFS),
+  appPrefs: jsonb("app_prefs").$type<Partial<AppPrefs>>().notNull().default(DEFAULT_APP_PREFS),
   theme: text("theme"),
   /** IANA time zone from the browser, e.g. "Europe/Paris"; used for reminders and plans */
   timezone: text("timezone"),
@@ -273,15 +285,52 @@ export const campaigns = pgTable("campaigns", {
   body: text("body").notNull().default(""),
   audience: jsonb("audience").$type<Audience>().notNull().default({}),
   category: text("category").notNull().default("news"),
+  /** email, the in-app bell, or both */
+  channels: jsonb("channels").$type<Channel[]>().notNull().default(["email"]),
   /** draft | scheduled | sending | sent | cancelled */
   status: text("status").notNull().default("draft"),
   scheduledAt: ts("scheduled_at"),
   sentAt: ts("sent_at"),
   recipients: integer("recipients").notNull().default(0),
+  /** learners who got it in the app (the bell) */
+  appRecipients: integer("app_recipients").notNull().default(0),
   createdBy: text("created_by"),
   createdAt: ts("created_at").notNull().defaultNow(),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
+
+/* ───────────── in-app notifications ───────────── */
+
+/**
+ * The bell. One row per learner per thing worth knowing: reminders, "your week", chapter
+ * done, campaigns, security. dedupeKey makes producers idempotent (like the email queue).
+ * Rows past expiresAt are hidden (a reminder means nothing the next day) and cleaned up later.
+ */
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** welcome | sign_in | chapter | reminder | week | digest | campaign */
+    kind: text("kind").notNull(),
+    /** an EmailCategory: which switch controls it ("transactional" = always on) */
+    category: text("category").notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull().default(""),
+    /** where a click goes: a site path like /learn/… or /notifications/<id> */
+    href: text("href"),
+    /** a longer message in the campaign markdown, already personalised; shown on /notifications/<id> */
+    content: text("content"),
+    campaignId: text("campaign_id"),
+    dedupeKey: text("dedupe_key").unique(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    readAt: ts("read_at"),
+    expiresAt: ts("expires_at"),
+  },
+  (t) => [index("notifications_user_idx").on(t.userId, t.createdAt), index("notifications_campaign_idx").on(t.campaignId)],
+);
 
 /** Fixed-window rate limits. */
 export const rateLimits = pgTable("rate_limits", {

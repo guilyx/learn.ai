@@ -11,6 +11,7 @@
 import { useEffect } from "react";
 import { applyRemoteProgress, getProgress, onLocalProgressChange, type ProgressState } from "@/lib/progress";
 import { useSession } from "@/lib/session-client";
+import { refreshNotifications } from "@/lib/notifications/client";
 import type { Level } from "@/content/curriculum";
 
 type Remote = { level: Level | null; completed: Record<string, number>; last: ProgressState["last"] };
@@ -31,7 +32,12 @@ async function push(s: ProgressState) {
     keepalive: true,
   });
   if (!res.ok) throw new Error(String(res.status));
+  // Finishing a chapter adds a notification: let the bell know (only when the count of finished projects grows).
+  const projects = Object.keys(s.completed).filter((id) => id.endsWith("/project")).length;
+  if (projects > pushedProjects && pushedProjects >= 0) refreshNotifications();
+  pushedProjects = projects;
 }
+let pushedProjects = -1;
 
 export function ProgressSync() {
   const { status, user } = useSession();

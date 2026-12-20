@@ -47,7 +47,7 @@
 
 - Sync exercise code across devices (the `code_saves` table is ready; the client still saves code locally only).
 - Project submissions with pass rates per milestone in the admin.
-- In-app notifications alongside email (the queue and categories are ready for another channel).
+- Web push for the bell's notices (the notifications table and per-kind switches are ready for a third channel).
 - Placement quiz to suggest a start chapter.
 - Spaced-repetition review cards built from each lesson's quizzes.
 - Shareable project showcase pages.

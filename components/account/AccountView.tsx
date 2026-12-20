@@ -8,6 +8,7 @@ import { api, refreshSession, signOut } from "@/lib/session-client";
 import { progress } from "@/lib/progress";
 import { LevelIcon } from "@/components/brand/LevelIcon";
 import { addPasskey, browserSupportsWebAuthn, passkeyError } from "@/components/auth/passkeys";
+import { ChannelGrid } from "@/components/notifications/ChannelGrid";
 
 export interface AccountData {
   email: string;
@@ -16,6 +17,7 @@ export interface AccountData {
   role: string;
   createdAt: string;
   emailPrefs: { progress: boolean; nudges: boolean; news: boolean; reminders: boolean; plan: boolean };
+  appPrefs: { progress: boolean; news: boolean; reminders: boolean; plan: boolean };
   completed: number;
   total: number;
   passkeys: { id: string; name: string; createdAt: string; lastUsedAt: string | null; backedUp: boolean }[];
@@ -33,33 +35,13 @@ const ago = (s: string) => {
   return date(s);
 };
 
-function Section({ title, hint, children, danger }: { title: string; hint?: ReactNode; children: ReactNode; danger?: boolean }) {
+function Section({ id, title, hint, children, danger }: { id?: string; title: string; hint?: ReactNode; children: ReactNode; danger?: boolean }) {
   return (
-    <section className={clsx("card p-6 sm:p-7", danger && "border-bad/30")}>
+    <section id={id} className={clsx("card scroll-mt-24 p-6 sm:p-7", danger && "border-bad/30")}>
       <h2 className={clsx("text-lg font-semibold tracking-tight", danger ? "text-bad" : "text-ink")}>{title}</h2>
       {hint && <p className="mt-1 text-sm text-ink-3">{hint}</p>}
       <div className="mt-5">{children}</div>
     </section>
-  );
-}
-
-function Toggle({ on, onChange, label, sub }: { on: boolean; onChange: (v: boolean) => void; label: string; sub: string }) {
-  return (
-    <label className="flex cursor-pointer items-start justify-between gap-4 py-3">
-      <span>
-        <span className="block text-[15px] font-medium text-ink">{label}</span>
-        <span className="block text-sm text-ink-3">{sub}</span>
-      </span>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={on}
-        onClick={() => onChange(!on)}
-        className={clsx("relative mt-1 h-6 w-11 shrink-0 rounded-full transition", on ? "bg-signal" : "bg-line-strong")}
-      >
-        <span className={clsx("absolute top-0.5 size-5 rounded-full bg-surface shadow transition-all", on ? "left-[22px]" : "left-0.5")} />
-      </button>
-    </label>
   );
 }
 
@@ -68,6 +50,7 @@ export function AccountView({ data }: { data: AccountData }) {
   const [name, setName] = useState(data.name ?? "");
   const [level, setLevel] = useState<Level | null>(data.level);
   const [prefs, setPrefs] = useState(data.emailPrefs);
+  const [appPrefs, setAppPrefs] = useState(data.appPrefs);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -242,7 +225,7 @@ export function AccountView({ data }: { data: AccountData }) {
         </div>
       </Section>
 
-      <Section title="Where you're signed in" hint="Sign out anything you don't recognise.">
+      <Section id="devices" title="Where you're signed in" hint="Sign out anything you don't recognise.">
         <ul className="divide-y divide-line rounded-xl border border-line">
           {data.sessions.map((s) => (
             <li key={s.id} className="flex items-center gap-3 px-4 py-3">
@@ -277,37 +260,30 @@ export function AccountView({ data }: { data: AccountData }) {
       </Section>
 
       <Section
-        title="Emails"
+        id="notifications"
+        title="Notifications"
         hint={
           <>
-            Sign-in codes and security alerts always come through. Everything else is up to you. Set your days and reminder time on{" "}
-            <a href="/plan" className="text-signal underline underline-offset-2">your plan</a>.
+            Choose how each kind reaches you: by email, in the app (the bell at the top), or both. Set your study days and reminder time on{" "}
+            <a href="/plan" className="text-signal underline underline-offset-2">
+              your plan
+            </a>
+            .
           </>
         }
       >
-        <div className="divide-y divide-line">
-          {(
-            [
-              ["reminders", "Study reminders", "At the time you picked on your plan, on your study days."],
-              ["plan", "Your week", "Monday morning: this week's lessons from your plan."],
-              ["progress", "Progress", "When you finish a chapter, plus a short weekly summary while you're learning."],
-              ["nudges", "Come-back nudges", "At most one nudge if you've been away for a week mid-lesson."],
-              ["news", "New chapters", "Occasional news when new content lands."],
-            ] as const
-          ).map(([key, label, sub]) => (
-            <Toggle
-              key={key}
-              on={prefs[key]}
-              label={label}
-              sub={sub}
-              onChange={(v) => {
-                const next = { ...prefs, [key]: v };
-                setPrefs(next);
-                void act(`p-${key}`, () => api("/api/account", { emailPrefs: { [key]: v } }, "PATCH"));
-              }}
-            />
-          ))}
-        </div>
+        <ChannelGrid
+          email={prefs}
+          app={appPrefs}
+          onEmail={(key, v) => {
+            setPrefs({ ...prefs, [key]: v });
+            void act(`p-${key}`, () => api("/api/account", { emailPrefs: { [key]: v } }, "PATCH"));
+          }}
+          onApp={(key, v) => {
+            setAppPrefs({ ...appPrefs, [key]: v });
+            void act(`a-${key}`, () => api("/api/account", { appPrefs: { [key]: v } }, "PATCH"));
+          }}
+        />
       </Section>
 
       <Section title="Your data" hint="Download everything we store about you, any time.">

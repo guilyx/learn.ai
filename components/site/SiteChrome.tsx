@@ -4,6 +4,7 @@ import { LevelSwitcher } from "./LevelSwitcher";
 import { NavLinks } from "./NavLinks";
 import { ThemeToggle } from "./ThemeToggle";
 import { AccountMenu } from "./AccountMenu";
+import { NotificationBell } from "@/components/notifications/Bell";
 
 export function SiteHeader() {
   return (
@@ -18,6 +19,7 @@ export function SiteHeader() {
           <span className="hidden sm:block">
             <LevelSwitcher />
           </span>
+          <NotificationBell />
           <AccountMenu />
         </div>
       </div>

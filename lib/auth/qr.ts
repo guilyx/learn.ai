@@ -5,6 +5,7 @@ import { getDb, schema } from "@/lib/db";
 import { env } from "@/lib/server/env";
 import { ApiError } from "@/lib/server/api";
 import { sendEmail } from "@/lib/email/send";
+import { notify } from "@/lib/notifications";
 import { newSignIn } from "@/lib/email/templates";
 import { pairCode, randomToken, safeEqual, sha256 } from "./crypto";
 import { rateLimit } from "./rate-limit";
@@ -82,6 +83,15 @@ export async function qrStatus() {
         when: new Date().toUTCString(),
         accountUrl: `${origin}/account`,
       }),
+    });
+    await notify({
+      userId: user.id,
+      kind: "sign_in",
+      category: "transactional",
+      title: "New sign-in with your phone",
+      body: `${row.desktopAgent ?? "A new device"} is now signed in. Not you? Sign it out from your account.`,
+      href: "/account#devices",
+      dedupeKey: `app:sign_in:${row.id}`,
     });
   }
   return { status: "signed-in" as const };

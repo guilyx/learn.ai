@@ -4,7 +4,7 @@ import { requireAdminPage } from "@/lib/auth/session";
 import { getCampaigns } from "@/lib/admin/email";
 import { audienceSummary, CAMPAIGN_STATUSES, categoryLabel } from "@/lib/admin/email-meta";
 import { fmtDateTime, fmtInt, fmtPct, timeAgo } from "@/lib/admin/format";
-import { audienceCount } from "@/lib/email/audience";
+import { campaignReach } from "@/lib/email/audience";
 import { Accent, Empty, FilterLinks, PageHeader, Pill } from "@/components/admin/ui";
 import { CampaignStatusPill } from "@/components/admin/email-ui";
 
@@ -21,7 +21,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
   // Drafts and scheduled ones haven't picked their recipients yet: show who'd get it today.
   const estimates = new Map(
     await Promise.all(
-      rows.filter((c) => c.status === "draft" || c.status === "scheduled").map(async (c) => [c.id, await audienceCount(c.audience, c.category)] as const),
+      rows.filter((c) => c.status === "draft" || c.status === "scheduled").map(async (c) => [c.id, await campaignReach(c)] as const),
     ),
   );
   const now = Date.now();
@@ -103,8 +103,34 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
                   </div>
                   <div className="min-w-0 text-sm">
                     <p className="text-pretty text-ink-2">
-                      <span className="font-mono text-ink tabular-nums">{fmtInt(live ? c.recipients : (est ?? 0))}</span>{" "}
-                      {live ? "recipients" : "would get it today"} <span className="text-ink-3">· {audienceSummary(c.audience)}</span>
+                      {(() => {
+                        const email = live ? c.recipients : (est?.email ?? 0);
+                        const app = live ? c.appRecipients : (est?.app ?? 0);
+                        const parts = [
+                          c.channels.includes("email") && (
+                            <span key="e">
+                              <span className="font-mono text-ink tabular-nums">{fmtInt(email)}</span> by email
+                            </span>
+                          ),
+                          c.channels.includes("app") && (
+                            <span key="a">
+                              <span className="font-mono text-ink tabular-nums">{fmtInt(app)}</span> in the app
+                            </span>
+                          ),
+                        ].filter(Boolean);
+                        return (
+                          <>
+                            {parts.map((p, i) => (
+                              <span key={i}>
+                                {i > 0 && " · "}
+                                {p}
+                              </span>
+                            ))}
+                            {!live && " would get it today"}
+                          </>
+                        );
+                      })()}{" "}
+                      <span className="text-ink-3">· {audienceSummary(c.audience)}</span>
                     </p>
                     {live && (
                       <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-ink-3">

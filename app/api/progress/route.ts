@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { ALL_LESSONS, CHAPTERS, LEVEL_ORDER, lessonId } from "@/content/curriculum";
 import { enqueue, processQueue, type Payload } from "@/lib/email/queue";
+import { notify } from "@/lib/notifications";
 import { emailOrigin } from "@/lib/email/origin";
 import { prefsOf } from "@/lib/db/schema";
 
@@ -76,22 +77,37 @@ export const PUT = route(async (req: Request) => {
     }
   }
 
-  // A newly finished project means a finished chapter: queue a short note (if they want it).
+  // A newly finished project means a finished chapter: a short note by email and in the bell (each if wanted).
   const projects = added.filter((id) => id.endsWith("/project"));
-  if (projects.length && prefsOf(user.emailPrefs).progress) {
+  const byEmail = !user.emailSuppressedAt && prefsOf(user.emailPrefs).progress;
+  if (projects.length) {
     const origin = await emailOrigin();
     for (const id of projects) {
       const ch = CHAPTERS.find((c) => lessonId(c.slug, "project") === id);
       if (!ch) continue;
       const nextCh = CHAPTERS.find((c) => c.number === ch.number + 1);
-      const payload: Payload<"chapterComplete"> = {
-        number: ch.number,
-        title: ch.title,
-        next: nextCh ? { title: `Chapter ${nextCh.number}: ${nextCh.title}`, url: `${origin}/learn/${nextCh.slug}` } : undefined,
-      };
-      await enqueue({ userId: user.id, to: user.email, template: "chapterComplete", category: "progress", payload, dedupeKey: `chapter:${user.id}:${ch.slug}` });
+      if (byEmail) {
+        const payload: Payload<"chapterComplete"> = {
+          number: ch.number,
+          title: ch.title,
+          next: nextCh ? { title: `Chapter ${nextCh.number}: ${nextCh.title}`, url: `${origin}/learn/${nextCh.slug}` } : undefined,
+        };
+        await enqueue({ userId: user.id, to: user.email, template: "chapterComplete", category: "progress", payload, dedupeKey: `chapter:${user.id}:${ch.slug}` });
+      }
+      await notify(
+        {
+          userId: user.id,
+          kind: "chapter",
+          category: "progress",
+          title: nextCh ? `Chapter ${ch.number} done: ${ch.title}` : "You finished the whole course",
+          body: nextCh ? `Next: chapter ${nextCh.number}, ${nextCh.title}.` : `From examples to large language models, project by project. That's all ${CHAPTERS.length} chapters.`,
+          href: nextCh ? `/learn/${nextCh.slug}` : "/learn",
+          dedupeKey: `app:chapter:${user.id}:${ch.slug}`,
+        },
+        user.appPrefs,
+      );
     }
-    await processQueue({ origin, limit: 10 });
+    if (byEmail) await processQueue({ origin, limit: 10 });
   }
   return json(await readState(user.id));
 });

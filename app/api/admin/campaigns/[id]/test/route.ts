@@ -5,6 +5,8 @@ import { rateLimit } from "@/lib/auth/rate-limit";
 import { emailOrigin } from "@/lib/email/origin";
 import { sendEmail } from "@/lib/email/send";
 import { assertSendable, campaignInput, loadCampaign, parseBody, renderCampaign } from "@/lib/admin/email";
+import { campaignNotification } from "@/lib/email/scheduler";
+import { notify } from "@/lib/notifications";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -24,11 +26,17 @@ export const POST = route(async (req: Request, ctx: Ctx) => {
     preheader: input.preheader ?? stored?.preheader ?? "",
     body: input.body ?? stored?.body ?? "",
     category: input.category ?? stored?.category ?? "news",
+    channels: input.channels ?? stored?.channels ?? ["email"],
   };
   assertSendable(c);
   await rateLimit(`admin-campaign-test:${user.id}`, 10, 10 * 60);
 
-  const email = renderCampaign(c, user, await emailOrigin());
+  const origin = await emailOrigin();
+  // In the app: a "[Test]" copy in your own bell (not counted in the campaign's numbers).
+  if (c.channels.includes("app")) await notify(campaignNotification({ id: stored?.id ?? "new", ...c }, user, origin, undefined, { test: true }));
+  if (!c.channels.includes("email")) return json({ ok: true, status: "app", to: user.email });
+
+  const email = renderCampaign(c, user, origin);
   const { status, error } = await sendEmail({
     to: user.email,
     userId: user.id,

@@ -10,14 +10,14 @@ import { CHAPTERS, lessonId } from "@/content/curriculum";
  * (Raw SQL here names tables explicitly: Drizzle drops table names inside sql`` in
  * single-table selects, which would silently mis-correlate subqueries.)
  */
-export function audienceWhere(a: Audience, category: string): SQL {
+export function audienceWhere(a: Audience, category: string, channel: "email" | "app" = "email"): SQL {
   const now = Date.now();
   const day = 86_400_000;
-  const conds: (SQL | undefined)[] = [
-    sql`"users"."email_verified_at" is not null`,
-    isNull(schema.users.emailSuppressedAt),
-    sql`coalesce(("users"."email_prefs"->>${category})::boolean, true)`,
-  ];
+  const conds: (SQL | undefined)[] =
+    channel === "email"
+      ? [sql`"users"."email_verified_at" is not null`, isNull(schema.users.emailSuppressedAt), sql`coalesce(("users"."email_prefs"->>${category})::boolean, true)`]
+      : // The bell: a bounced address doesn't matter, only the in-app switch for this category.
+        [category === "transactional" ? undefined : sql`coalesce(("users"."app_prefs"->>${category})::boolean, true)`];
   if (a.levels?.length) {
     const named = a.levels.filter((l) => l !== "unset");
     const parts: SQL[] = [];
@@ -34,10 +34,19 @@ export function audienceWhere(a: Audience, category: string): SQL {
   return and(...conds)!;
 }
 
-export async function audienceCount(a: Audience, category: string) {
+export async function audienceCount(a: Audience, category: string, channel: "email" | "app" = "email") {
   const db = await getDb();
-  const [r] = await db.select({ n: sql<number>`count(*)` }).from(schema.users).where(audienceWhere(a, category));
+  const [r] = await db.select({ n: sql<number>`count(*)` }).from(schema.users).where(audienceWhere(a, category, channel));
   return Number(r?.n ?? 0);
+}
+
+/** How many a campaign reaches on each of its channels. */
+export async function campaignReach(c: { audience: Audience; category: string; channels?: string[] | null }) {
+  const ch = c.channels?.length ? c.channels : ["email"];
+  return {
+    email: ch.includes("email") ? await audienceCount(c.audience, c.category, "email") : 0,
+    app: ch.includes("app") ? await audienceCount(c.audience, c.category, "app") : 0,
+  };
 }
 
 export async function audienceMembers(a: Audience, category: string) {
@@ -46,6 +55,14 @@ export async function audienceMembers(a: Audience, category: string) {
     .select({ id: schema.users.id, email: schema.users.email, name: schema.users.name })
     .from(schema.users)
     .where(audienceWhere(a, category));
+}
+
+export async function appAudienceMembers(a: Audience, category: string) {
+  const db = await getDb();
+  return db
+    .select({ id: schema.users.id, email: schema.users.email, name: schema.users.name, level: schema.users.level })
+    .from(schema.users)
+    .where(audienceWhere(a, category, "app"));
 }
 
 export const AUDIENCE_ALL: Audience = {};

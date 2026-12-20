@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import clsx from "clsx";
 import { useLevel, useProgress, useHydrated } from "@/lib/progress";
 import { useSession, api } from "@/lib/session-client";
+import { ChannelRows } from "@/components/notifications/ChannelGrid";
 import {
   DAY_LONG,
   DAY_NAMES,
@@ -24,28 +25,6 @@ const RHYTHM_KEY = "learnai:rhythm";
 const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0]; // Mon … Sun
 
 const fmtDuration = (m: number) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60 ? `${m % 60} min` : ""}`.trim());
-
-function Switch({ on, onChange, disabled, label, sub }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean; label: string; sub: string }) {
-  return (
-    <div className={clsx("flex items-start justify-between gap-4 py-3", disabled && "opacity-50")}>
-      <span>
-        <span className="block text-[15px] font-medium text-ink">{label}</span>
-        <span className="block text-sm text-ink-3">{sub}</span>
-      </span>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={on}
-        aria-label={label}
-        disabled={disabled}
-        onClick={() => onChange(!on)}
-        className={clsx("relative mt-1 h-6 w-11 shrink-0 rounded-full transition", on ? "bg-signal" : "bg-line-strong")}
-      >
-        <span className={clsx("absolute top-0.5 size-5 rounded-full bg-surface shadow transition-all", on ? "left-[22px]" : "left-0.5")} />
-      </button>
-    </div>
-  );
-}
 
 /** Weeks × weekdays grid of the whole course: one glance at the road ahead. */
 function CourseCalendar({ sessions, today }: { sessions: Session[]; today: string }) {
@@ -126,6 +105,8 @@ export function PlanBuilder() {
   const [rhythm, setRhythm] = useState<Rhythm>(DEFAULT_RHYTHM);
   const [reminders, setReminders] = useState(true);
   const [weekly, setWeekly] = useState(true);
+  const [appReminders, setAppReminders] = useState(true);
+  const [appWeekly, setAppWeekly] = useState(true);
   const [saved, setSaved] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
@@ -143,15 +124,18 @@ export function PlanBuilder() {
   }, []);
   useEffect(() => {
     if (status !== "signed-in") return;
-    api<{ plan: (Rhythm & { startedAt: number }) | null; reminders: boolean; weekly: boolean }>("/api/plan", undefined, "GET")
+    api<{ plan: (Rhythm & { startedAt: number }) | null; reminders: boolean; weekly: boolean; appReminders: boolean; appWeekly: boolean }>("/api/plan", undefined, "GET")
       .then((r) => {
+        const sw = { reminders: r.reminders, weekly: r.weekly, appReminders: r.appReminders, appWeekly: r.appWeekly };
+        setReminders(sw.reminders);
+        setWeekly(sw.weekly);
+        setAppReminders(sw.appReminders);
+        setAppWeekly(sw.appWeekly);
         if (r.plan) {
           const next = { days: r.plan.days, minutes: r.plan.minutes, reminderTime: r.plan.reminderTime };
           setRhythm(next);
-          setSaved(JSON.stringify(next));
+          setSaved(JSON.stringify({ ...next, ...sw }));
         }
-        setReminders(r.reminders);
-        setWeekly(r.weekly);
       })
       .catch(() => {});
   }, [status]);
@@ -170,15 +154,17 @@ export function PlanBuilder() {
   const today = hydrated ? localParts(tz).date : "2026-01-01";
   const plan = useMemo(() => buildPlan({ rhythm, completed: p.completed, level, today }), [rhythm, p.completed, level, today]);
   const weeks = byWeek(plan.sessions);
-  const dirty = saved !== JSON.stringify(rhythm);
+  // The schedule and the four switches: anything changed since the last save?
+  const current = JSON.stringify({ ...rhythm, reminders, weekly, appReminders, appWeekly });
+  const dirty = saved !== current;
   const signedIn = status === "signed-in";
 
   const save = async (andEmail = false) => {
     setBusy(andEmail ? "email" : "save");
     setNote(null);
     try {
-      await api("/api/plan", { ...rhythm, timezone: tz, reminders, weekly }, "PUT");
-      setSaved(JSON.stringify(rhythm));
+      await api("/api/plan", { ...rhythm, timezone: tz, reminders, weekly, appReminders, appWeekly }, "PUT");
+      setSaved(current);
       if (andEmail) {
         await api("/api/plan/email");
         setNote({ ok: true, text: `Sent to ${user?.email}.` });
@@ -246,15 +232,29 @@ export function PlanBuilder() {
             <span className="mt-1.5 block text-xs text-ink-3">Your time zone: {tz}</span>
           </label>
 
-          <div className="mt-4 divide-y divide-line border-t border-line">
-            <Switch
-              on={reminders && !!rhythm.reminderTime}
-              onChange={setReminders}
-              disabled={!signedIn || !rhythm.reminderTime}
-              label="Email me a reminder"
-              sub="On study days, at that time. Skipped if you've already studied that day."
+          <div className="mt-5 border-t border-line pt-3">
+            <ChannelRows
+              rows={[
+                {
+                  label: "Remind me",
+                  sub: "On study days, at that time. Skipped if you've already studied that day.",
+                  email: reminders && !!rhythm.reminderTime,
+                  app: appReminders && !!rhythm.reminderTime,
+                  onEmail: setReminders,
+                  onApp: setAppReminders,
+                  disabled: !signedIn || !rhythm.reminderTime,
+                },
+                {
+                  label: "“Your week” on Mondays",
+                  sub: "What's on this week, picked up from wherever you are.",
+                  email: weekly,
+                  app: appWeekly,
+                  onEmail: setWeekly,
+                  onApp: setAppWeekly,
+                  disabled: !signedIn,
+                },
+              ]}
             />
-            <Switch on={weekly} onChange={setWeekly} disabled={!signedIn} label="Send me “your week” on Mondays" sub="What's on this week, picked up from wherever you are." />
           </div>
 
           {signedIn ? (

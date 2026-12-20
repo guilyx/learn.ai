@@ -60,6 +60,9 @@ test("scan to sign in: phone approves, desktop is signed in", async ({ browser }
   await desktop.waitForURL("**/learn");
   expect((await me(desktop)).user?.email).toBe(email);
   expect(outbox().some((m) => m.to === email && m.template === "newSignIn")).toBe(true);
+  // ...and a security notice in the bell, on every device.
+  const notices = (await phone.evaluate(() => fetch("/api/notifications").then((r) => r.json()))) as { items: { kind: string; title: string }[] };
+  expect(notices.items.some((n) => n.kind === "sign_in" && n.title === "New sign-in with your phone")).toBe(true);
 
   // Single use: deciding again is refused.
   const again = await phone.evaluate(

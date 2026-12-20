@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getDb, schema } from "@/lib/db";
 import { ApiError } from "@/lib/server/api";
 import { sendEmail } from "@/lib/email/send";
+import { notify } from "@/lib/notifications";
 import { signInCode, welcome } from "@/lib/email/templates";
 import { hmac, newId, randomToken, safeEqual, sixDigits } from "./crypto";
 import { rateLimit } from "./rate-limit";
@@ -51,6 +52,15 @@ async function finishSignIn(email: string) {
       userId: user.id,
       template: "welcome",
       email: welcome({ learnUrl: `${origin}/learn`, accountUrl: `${origin}/account` }),
+    });
+    await notify({
+      userId: user.id,
+      kind: "welcome",
+      category: "transactional",
+      title: "Welcome to learn.ai",
+      body: "Pick the days and time that suit you, and we'll lay out your path to transformers.",
+      href: "/plan",
+      dedupeKey: `app:welcome:${user.id}`,
     });
   }
   return { user, isNew };

@@ -23,6 +23,7 @@ export const PATCH = route(async (req: Request, ctx: Ctx) => {
       ...(input.preheader !== undefined && { preheader: input.preheader }),
       ...(input.body !== undefined && { body: input.body }),
       ...(input.category !== undefined && { category: input.category }),
+      ...(input.channels !== undefined && { channels: input.channels }),
       ...(input.audience !== undefined && { audience: toAudience(input.audience) }),
       updatedAt: new Date(),
     })

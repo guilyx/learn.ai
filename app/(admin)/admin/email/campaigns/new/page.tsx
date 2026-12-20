@@ -35,6 +35,7 @@ export default async function NewCampaignPage() {
           preheader: "",
           body: `Hi {{first_name}},\n\nOne short idea, in a sentence or two.\n\n[[Open learn.ai|${origin}/learn]]\n\nSee you there,\nlearn.ai`,
           category: "news",
+          channels: ["email", "app"],
           audience: {},
           status: "draft",
           scheduledAt: null,

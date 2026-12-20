@@ -1,11 +1,14 @@
 import "server-only";
 import { and, count, eq, gt, gte, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
-import { prefsOf, type StudyPlan } from "@/lib/db/schema";
+import { appPrefsOf, prefsOf, type Channel, type StudyPlan } from "@/lib/db/schema";
 import { ALL_LESSONS, type Level } from "@/content/curriculum";
 import { buildPlan, isoWeek, localParts, remainingLessons, shortDate, timeToMinutes, type Session } from "@/lib/plan";
-import { audienceMembers } from "./audience";
-import { enqueue, processQueue, type Payload } from "./queue";
+import { audienceMembers, appAudienceMembers } from "./audience";
+import { campaignVars, enqueue, processQueue, type Payload } from "./queue";
+import { fillVars } from "./markdown";
+import { cleanupNotifications, notify, notifyMany, type NewNotification } from "@/lib/notifications";
+import { newId } from "@/lib/auth/crypto";
 
 /**
  * The scheduler ("tick"). Safe to run as often as you like: every email it schedules has a
@@ -58,21 +61,24 @@ async function scheduleReminders(origin: string, now: Date) {
   const users = await db
     .select()
     .from(schema.users)
-    .where(and(isNotNull(schema.users.studyPlan), isNull(schema.users.emailSuppressedAt), sql`"users"."study_plan"->>'reminderTime' is not null`));
-  const due: { user: User; plan: StudyPlan; date: string; midnight: Date }[] = [];
+    .where(and(isNotNull(schema.users.studyPlan), sql`"users"."study_plan"->>'reminderTime' is not null`));
+  const due: { user: User; plan: StudyPlan; date: string; midnight: Date; email: boolean; app: boolean }[] = [];
   for (const user of users) {
     const plan = user.studyPlan!;
-    if (!plan.reminderTime || !prefsOf(user.emailPrefs).reminders) continue;
+    // Email unless they switched it off or the address bounced; the bell unless they switched that off.
+    const email = !user.emailSuppressedAt && prefsOf(user.emailPrefs).reminders;
+    const app = appPrefsOf(user.appPrefs).reminders;
+    if (!plan.reminderTime || (!email && !app)) continue;
     const lp = localParts(user.timezone, now);
     const at = timeToMinutes(plan.reminderTime);
     // Within 3 hours after the chosen time, on a study day. Later than that, skip the day.
     if (!plan.days.includes(lp.weekday) || lp.minutes < at || lp.minutes - at > 180) continue;
-    due.push({ user, plan, date: lp.date, midnight: new Date(now.getTime() - lp.minutes * 60_000 - now.getUTCSeconds() * 1000) });
+    due.push({ user, plan, date: lp.date, midnight: new Date(now.getTime() - lp.minutes * 60_000 - now.getUTCSeconds() * 1000), email, app });
   }
   if (!due.length) return 0;
   const done = await completedFor(due.map((d) => d.user.id));
   let n = 0;
-  for (const { user, plan, date, midnight } of due) {
+  for (const { user, plan, date, midnight, email, app } of due) {
     // Already studied today? Then no reminder.
     const [studied] = await db
       .select({ n: count() })
@@ -81,13 +87,30 @@ async function scheduleReminders(origin: string, now: Date) {
     if (Number(studied?.n ?? 0) > 0) continue;
     const next = remainingLessons(done.get(user.id) ?? new Set(), user.level as Level | null)[0];
     if (!next) continue;
-    const payload: Payload<"studyReminder"> = {
-      name: user.name,
-      lesson: { title: next.title, chapter: `Chapter ${next.chapterNumber}: ${next.chapterTitle}`, minutes: next.minutes, url: `${origin}${next.href}` },
-      sessionMinutes: plan.minutes,
-    };
-    const row = await enqueue({ userId: user.id, to: user.email, template: "studyReminder", category: "reminders", payload, dedupeKey: `reminder:${user.id}:${date}` });
-    if (row) n++;
+    let made = false;
+    if (email) {
+      const payload: Payload<"studyReminder"> = {
+        name: user.name,
+        lesson: { title: next.title, chapter: `Chapter ${next.chapterNumber}: ${next.chapterTitle}`, minutes: next.minutes, url: `${origin}${next.href}` },
+        sessionMinutes: plan.minutes,
+      };
+      if (await enqueue({ userId: user.id, to: user.email, template: "studyReminder", category: "reminders", payload, dedupeKey: `reminder:${user.id}:${date}` })) made = true;
+    }
+    if (app) {
+      const row = await notify({
+        userId: user.id,
+        kind: "reminder",
+        category: "reminders",
+        title: `Time for today's ${plan.minutes} minutes`,
+        body: `Next up: ${next.title} (chapter ${next.chapterNumber}, about ${next.minutes} min).`,
+        href: next.href,
+        // A reminder is about today: gone at the learner's midnight.
+        expiresAt: new Date(midnight.getTime() + DAY),
+        dedupeKey: `app:reminder:${user.id}:${date}`,
+      });
+      if (row) made = true;
+    }
+    if (made) n++;
   }
   return n;
 }
@@ -112,31 +135,50 @@ const mondayMorning = (tz: string | null, now: Date) => {
 
 async function scheduleWeeklyPlans(origin: string, now: Date) {
   const db = await getDb();
-  const users = (await db.select().from(schema.users).where(and(isNotNull(schema.users.studyPlan), isNull(schema.users.emailSuppressedAt)))).filter(
-    (u) => prefsOf(u.emailPrefs).plan && mondayMorning(u.timezone, now),
-  );
+  const users = (await db.select().from(schema.users).where(isNotNull(schema.users.studyPlan)))
+    .map((u) => ({ u, email: !u.emailSuppressedAt && prefsOf(u.emailPrefs).plan, app: appPrefsOf(u.appPrefs).plan }))
+    .filter((x) => (x.email || x.app) && mondayMorning(x.u.timezone, now));
   if (!users.length) return 0;
-  const done = await completedFor(users.map((u) => u.id));
+  const done = await completedFor(users.map((x) => x.u.id));
   const lastWeek = await lastWeekCounts(
-    users.map((u) => u.id),
+    users.map((x) => x.u.id),
     now,
   );
   let n = 0;
-  for (const user of users) {
+  for (const { u: user, email, app } of users) {
     const lp = mondayMorning(user.timezone, now)!;
     const completed = done.get(user.id) ?? new Set<string>();
     const plan = buildPlan({ rhythm: user.studyPlan!, completed, level: user.level as Level | null, today: lp.date });
     const week = isoWeek(lp.date);
-    const payload: Payload<"studyPlan"> = {
-      kind: "weekly",
-      sessions: plan.sessions.filter((s) => isoWeek(s.date) === week).map(sessionForEmail(origin)),
-      finishDate: plan.finishDate ? shortDate(plan.finishDate) : null,
-      done: completed.size,
-      total: ALL_LESSONS.length,
-      lastWeek: lastWeek.get(user.id) ?? 0,
-    };
-    const row = await enqueue({ userId: user.id, to: user.email, template: "studyPlan", category: "plan", payload, dedupeKey: `plan:${user.id}:${week}` });
-    if (row) n++;
+    const sessions = plan.sessions.filter((s) => isoWeek(s.date) === week);
+    let made = false;
+    if (email) {
+      const payload: Payload<"studyPlan"> = {
+        kind: "weekly",
+        sessions: sessions.map(sessionForEmail(origin)),
+        finishDate: plan.finishDate ? shortDate(plan.finishDate) : null,
+        done: completed.size,
+        total: ALL_LESSONS.length,
+        lastWeek: lastWeek.get(user.id) ?? 0,
+      };
+      if (await enqueue({ userId: user.id, to: user.email, template: "studyPlan", category: "plan", payload, dedupeKey: `plan:${user.id}:${week}` })) made = true;
+    }
+    if (app && sessions.length) {
+      const lessons = sessions.reduce((a, s) => a + s.lessons.length, 0);
+      const days = sessions.length === 7 ? "Every day" : sessions.map((s) => shortDate(s.date).split(" ")[0]).join(", ");
+      const row = await notify({
+        userId: user.id,
+        kind: "week",
+        category: "plan",
+        title: `Your week: ${lessons} lesson${lessons === 1 ? "" : "s"} over ${sessions.length} session${sessions.length === 1 ? "" : "s"}`,
+        body: `${days}.${plan.finishDate ? ` At this pace you finish on ${shortDate(plan.finishDate)}.` : ""}`,
+        href: "/plan",
+        expiresAt: new Date(now.getTime() + 7 * DAY),
+        dedupeKey: `app:week:${user.id}:${week}`,
+      });
+      if (row) made = true;
+    }
+    if (made) n++;
   }
   return n;
 }
@@ -161,23 +203,42 @@ async function scheduleDigests(origin: string, now: Date) {
             active.map((a) => a.userId),
           ),
           isNull(schema.users.studyPlan),
-          isNull(schema.users.emailSuppressedAt),
         ),
       )
-  ).filter((u) => prefsOf(u.emailPrefs).progress && mondayMorning(u.timezone, now));
-  const done = await completedFor(users.map((u) => u.id));
+  )
+    .map((u) => ({ u, email: !u.emailSuppressedAt && prefsOf(u.emailPrefs).progress, app: appPrefsOf(u.appPrefs).progress }))
+    .filter((x) => (x.email || x.app) && mondayMorning(x.u.timezone, now));
+  const done = await completedFor(users.map((x) => x.u.id));
   let n = 0;
-  for (const user of users) {
+  for (const { u: user, email, app } of users) {
     const completed = done.get(user.id) ?? new Set<string>();
     const next = remainingLessons(completed, user.level as Level | null)[0];
-    const payload: Payload<"weeklyDigest"> = {
-      done: completed.size,
-      total: ALL_LESSONS.length,
-      thisWeek: Number(active.find((a) => a.userId === user.id)?.n ?? 0),
-      next: next ? { title: next.title, url: `${origin}${next.href}` } : undefined,
-    };
+    const thisWeek = Number(active.find((a) => a.userId === user.id)?.n ?? 0);
     const week = isoWeek(localParts(user.timezone, now).date);
-    if (await enqueue({ userId: user.id, to: user.email, template: "weeklyDigest", category: "progress", payload, dedupeKey: `digest:${user.id}:${week}` })) n++;
+    let made = false;
+    if (email) {
+      const payload: Payload<"weeklyDigest"> = {
+        done: completed.size,
+        total: ALL_LESSONS.length,
+        thisWeek,
+        next: next ? { title: next.title, url: `${origin}${next.href}` } : undefined,
+      };
+      if (await enqueue({ userId: user.id, to: user.email, template: "weeklyDigest", category: "progress", payload, dedupeKey: `digest:${user.id}:${week}` })) made = true;
+    }
+    if (app) {
+      const row = await notify({
+        userId: user.id,
+        kind: "digest",
+        category: "progress",
+        title: `Last week: ${thisWeek} lesson${thisWeek === 1 ? "" : "s"} done`,
+        body: `${completed.size} of ${ALL_LESSONS.length} overall.${next ? ` Next up: ${next.title}.` : ""}`,
+        href: next?.href ?? "/learn",
+        expiresAt: new Date(now.getTime() + 7 * DAY),
+        dedupeKey: `app:digest:${user.id}:${week}`,
+      });
+      if (row) made = true;
+    }
+    if (made) n++;
   }
   return n;
 }
@@ -226,8 +287,11 @@ async function scheduleNudges(origin: string, now: Date) {
 
 /* ───────────── campaigns ───────────── */
 
-/** Expand a campaign into one queued email per recipient. Used for "send now" and when a schedule comes due. */
-export async function launchCampaign(id: string, now = new Date()) {
+/**
+ * Launch a campaign: one queued email per email recipient, and one bell notification per
+ * in-app recipient, depending on its channels. Used for "send now" and when a schedule comes due.
+ */
+export async function launchCampaign(id: string, now = new Date(), origin = "") {
   const db = await getDb();
   const [c] = await db
     .update(schema.campaigns)
@@ -235,24 +299,60 @@ export async function launchCampaign(id: string, now = new Date()) {
     .where(and(eq(schema.campaigns.id, id), inArray(schema.campaigns.status, ["draft", "scheduled"])))
     .returning();
   if (!c) return 0;
-  const members = await audienceMembers(c.audience, c.category);
+  const channels: Channel[] = c.channels?.length ? c.channels : ["email"];
   let n = 0;
-  for (const m of members) {
-    const row = await enqueue({ userId: m.id, to: m.email, template: "campaign", category: c.category as never, campaignId: c.id, dedupeKey: `campaign:${c.id}:${m.id}` });
-    if (row) n++;
+  let emailCount = 0;
+  let appCount = 0;
+  if (channels.includes("email")) {
+    const members = await audienceMembers(c.audience, c.category);
+    emailCount = members.length;
+    for (const m of members) {
+      const row = await enqueue({ userId: m.id, to: m.email, template: "campaign", category: c.category as never, campaignId: c.id, dedupeKey: `campaign:${c.id}:${m.id}` });
+      if (row) n++;
+    }
   }
-  await db.update(schema.campaigns).set({ recipients: members.length, updatedAt: new Date() }).where(eq(schema.campaigns.id, c.id));
+  if (channels.includes("app")) {
+    const members = await appAudienceMembers(c.audience, c.category);
+    appCount = members.length;
+    const done = await completedFor(members.map((m) => m.id));
+    n += await notifyMany(members.map((m) => campaignNotification(c, m, origin, done.get(m.id))));
+  }
+  await db.update(schema.campaigns).set({ recipients: emailCount, appRecipients: appCount, updatedAt: new Date() }).where(eq(schema.campaigns.id, c.id));
   return n;
 }
 
-async function startDueCampaigns(now: Date) {
+/** The bell version of a campaign for one learner: subject as the title, preheader as the line under it, the full message one click away. */
+export function campaignNotification(
+  c: { id: string; subject: string; preheader: string; body: string; category: string },
+  to: { id: string; email: string; name: string | null; level?: string | null },
+  origin: string,
+  completed?: Set<string>,
+  opts: { test?: boolean } = {},
+): NewNotification {
+  const vars = campaignVars({ to, origin, completed });
+  const id = newId();
+  return {
+    id,
+    userId: to.id,
+    kind: "campaign",
+    category: c.category as NewNotification["category"],
+    title: `${opts.test ? "[Test] " : ""}${fillVars(c.subject, vars)}`,
+    body: fillVars(c.preheader, vars),
+    content: fillVars(c.body, vars),
+    href: `/notifications/${id}`,
+    campaignId: opts.test ? null : c.id,
+    dedupeKey: opts.test ? undefined : `app:campaign:${c.id}:${to.id}`,
+  };
+}
+
+async function startDueCampaigns(origin: string, now: Date) {
   const db = await getDb();
   const due = await db
     .select({ id: schema.campaigns.id })
     .from(schema.campaigns)
     .where(and(eq(schema.campaigns.status, "scheduled"), lt(schema.campaigns.scheduledAt, new Date(now.getTime() + 1000))));
   let n = 0;
-  for (const c of due) n += await launchCampaign(c.id, now);
+  for (const c of due) n += await launchCampaign(c.id, now, origin);
   return n;
 }
 
@@ -278,6 +378,8 @@ export type TickResult = {
   skipped?: number;
   failed?: number;
   retried?: number;
+  /** old notifications removed */
+  cleaned?: number;
 };
 
 export async function tick({ origin, now = new Date(), force = false }: { origin: string; now?: Date; force?: boolean }): Promise<TickResult> {
@@ -295,9 +397,10 @@ export async function tick({ origin, now = new Date(), force = false }: { origin
     plans: await scheduleWeeklyPlans(origin, now),
     digests: await scheduleDigests(origin, now),
     nudges: await scheduleNudges(origin, now),
-    campaign: await startDueCampaigns(now),
+    campaign: await startDueCampaigns(origin, now),
   };
   const processed = await processQueue({ origin, now });
   await finishCampaigns(now);
-  return { ran: true, scheduled, ...processed };
+  const cleaned = await cleanupNotifications(now);
+  return { ran: true, scheduled, ...processed, cleaned };
 }

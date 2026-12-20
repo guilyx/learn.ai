@@ -4,14 +4,18 @@ import { body, json, route } from "@/lib/server/api";
 import { assertSameOrigin } from "@/lib/auth/request";
 import { requireUser } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
-import { prefsOf, type StudyPlan } from "@/lib/db/schema";
+import { appPrefsOf, prefsOf, type StudyPlan } from "@/lib/db/schema";
 
 export const dynamic = "force-dynamic";
 
 export const GET = route(async () => {
   const { user } = await requireUser();
   const prefs = prefsOf(user.emailPrefs);
-  return json({ plan: user.studyPlan ?? null, timezone: user.timezone, reminders: prefs.reminders, weekly: prefs.plan }, { headers: { "Cache-Control": "no-store" } });
+  const app = appPrefsOf(user.appPrefs);
+  return json(
+    { plan: user.studyPlan ?? null, timezone: user.timezone, reminders: prefs.reminders, weekly: prefs.plan, appReminders: app.reminders, appWeekly: app.plan },
+    { headers: { "Cache-Control": "no-store" } },
+  );
 });
 
 const input = z.object({
@@ -24,9 +28,11 @@ const input = z.object({
   timezone: z.string().max(64).optional(),
   reminders: z.boolean().optional(),
   weekly: z.boolean().optional(),
+  appReminders: z.boolean().optional(),
+  appWeekly: z.boolean().optional(),
 });
 
-/** Save the study rhythm (and reminder/plan email switches). */
+/** Save the study rhythm (and the reminder / "your week" switches, by email and in the app). */
 export const PUT = route(async (req: Request) => {
   await assertSameOrigin();
   const { user } = await requireUser();
@@ -47,6 +53,7 @@ export const PUT = route(async (req: Request) => {
     startedAt: user.studyPlan?.startedAt ?? Date.now(),
   };
   const prefs = prefsOf(user.emailPrefs);
+  const app = appPrefsOf(user.appPrefs);
   const db = await getDb();
   await db
     .update(schema.users)
@@ -54,6 +61,7 @@ export const PUT = route(async (req: Request) => {
       studyPlan: plan,
       timezone,
       emailPrefs: { ...prefs, reminders: v.reminders ?? prefs.reminders, plan: v.weekly ?? prefs.plan },
+      appPrefs: { ...app, reminders: v.appReminders ?? app.reminders, plan: v.appWeekly ?? app.plan },
     })
     .where(eq(schema.users.id, user.id));
   return json({ ok: true, plan });

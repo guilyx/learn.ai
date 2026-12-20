@@ -29,6 +29,7 @@
   --animate-step-back: step-back 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
   --animate-fade-up: fade-up 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
   --animate-pulse-dot: pulse-dot 2.4s ease-in-out infinite;
+  --animate-bell: bell 0.9s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
 
   @keyframes step-in {
     from { opacity: 0; transform: translateX(28px); filter: blur(4px); }
@@ -49,6 +50,14 @@
     0%, 100% { transform: translateX(0); }
     25% { transform: translateX(-5px); }
     75% { transform: translateX(5px); }
+  }
+  @keyframes bell {
+    0%, 100% { transform: rotate(0); }
+    15% { transform: rotate(16deg); }
+    30% { transform: rotate(-13deg); }
+    45% { transform: rotate(9deg); }
+    60% { transform: rotate(-6deg); }
+    75% { transform: rotate(3deg); }
   }
   @keyframes pulse-dot {
     0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklch, var(--color-signal) 45%, transparent); }

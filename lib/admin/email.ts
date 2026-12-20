@@ -43,6 +43,11 @@ export const campaignInput = z.object({
   body: z.string().max(20_000, "The body is too long (20,000 characters at most)."),
   category: z.enum(CATEGORIES, { error: "Unknown category." }),
   audience: audienceInput,
+  channels: z
+    .array(z.enum(["email", "app"]))
+    .min(1, "Pick at least one channel: email, in the app, or both.")
+    .max(2)
+    .transform((c) => [...new Set(c)]),
 });
 export type CampaignInput = z.infer<typeof campaignInput>;
 
@@ -188,8 +193,14 @@ export async function getCampaign(id: string) {
   ]);
   const counts = emptyCounts();
   for (const r of queue) counts[r.status as QueueStatus] = Number(r.n);
+  const [bell] = await db
+    .select({ shown: count(), read: sql<number>`count(${schema.notifications.readAt})` })
+    .from(schema.notifications)
+    .where(eq(schema.notifications.campaignId, id));
   return {
     campaign: c,
+    /** in the app: notices created, and how many were opened */
+    app: { shown: Number(bell?.shown ?? 0), read: Number(bell?.read ?? 0) },
     queue: counts,
     funnel: mail ? numbers(mail) : emptyFunnel(),
     skipped: skipped.map((r) => ({ reason: r.reason ?? "no reason recorded", n: Number(r.n) })),

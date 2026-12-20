@@ -19,6 +19,7 @@ export const POST = route(async (req: Request) => {
     preheader: input.preheader ?? "",
     body: input.body ?? "",
     category: input.category ?? "news",
+    channels: input.channels ?? ["email"],
     audience: input.audience ? toAudience(input.audience) : {},
     status: "draft",
     createdBy: user.id,

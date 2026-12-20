@@ -63,6 +63,21 @@ type User = typeof schema.users.$inferSelect;
 export type Payload<T extends TemplateName> = Omit<Parameters<(typeof TEMPLATES)[T]>[0], "planUrl" | "unsubscribeUrl">;
 type Ctx = { origin: string; user: User | null; unsub?: string; completed?: Set<string> };
 
+/** The personal values a campaign can use, for one learner. Shared by email and the in-app copy. */
+export function campaignVars({ to, origin, completed = new Set<string>() }: { to: { email: string; name: string | null; level?: string | null }; origin: string; completed?: Set<string> }) {
+  const name = to.name?.trim() || "";
+  const next = remainingLessons(completed, (to.level as Level | null) ?? null)[0];
+  return {
+    name: name || "there",
+    first_name: name.split(" ")[0] || "there",
+    email: to.email,
+    site: origin,
+    next_lesson: next?.title ?? "the next lesson",
+    next_lesson_url: next ? `${origin}${next.href}` : `${origin}/learn`,
+    progress: `${completed.size} of ${ALL_LESSONS.length}`,
+  };
+}
+
 /**
  * Render a campaign for one learner. Shared by the queue and the admin preview, so a preview
  * is exactly what gets sent. Variables work in the subject, preheader and body:
@@ -81,17 +96,7 @@ export function campaignEmail({
   completed?: Set<string>;
   unsubscribeUrl?: string;
 }) {
-  const name = to.name?.trim() || "";
-  const next = remainingLessons(completed, (to.level as Level | null) ?? null)[0];
-  const vars = {
-    name: name || "there",
-    first_name: name.split(" ")[0] || "there",
-    email: to.email,
-    site: origin,
-    next_lesson: next?.title ?? "the next lesson",
-    next_lesson_url: next ? `${origin}${next.href}` : `${origin}/learn`,
-    progress: `${completed.size} of ${ALL_LESSONS.length}`,
-  };
+  const vars = campaignVars({ to, origin, completed });
   const body = renderMarkdown(c.body, vars);
   return TEMPLATES.campaign({
     subject: fillVars(c.subject, vars),

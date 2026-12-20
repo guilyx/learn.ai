@@ -56,6 +56,7 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
             preheader: c.preheader,
             body: c.body,
             category: c.category as EmailCategory,
+            channels: c.channels,
             audience: c.audience,
             status: c.status as "draft" | "scheduled",
             scheduledAt: c.scheduledAt?.toISOString() ?? null,
@@ -121,6 +122,21 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
         <Stat label="Failed" value={<span className={q.failed ? "text-bad" : undefined}>{fmtInt(q.failed)}</span>} sub="after 5 tries" />
         <Stat label="Skipped" value={fmtInt(q.skipped)} sub="opted out or suppressed in between" />
       </div>
+
+      {(c.channels.includes("app") || d.app.shown > 0) && (
+        <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
+          <Stat label="In the app" value={fmtInt(d.app.shown)} sub="notices in learners' bells" />
+          <Stat
+            label="Opened in the app"
+            value={fmtInt(d.app.read)}
+            meter={d.app.shown ? d.app.read / d.app.shown : 0}
+            sub={`${pct(d.app.read, d.app.shown)} of notices`}
+          />
+          <div className="card col-span-2 flex items-center px-5 py-4 text-sm text-ink-3">
+            Opened means the learner clicked the notice or marked it read. Unlike email opens, nothing does it for them.
+          </div>
+        </div>
+      )}
 
       <div className="mt-3 grid gap-3 lg:grid-cols-2">
         <Card

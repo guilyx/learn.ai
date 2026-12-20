@@ -4,7 +4,7 @@ import { assertSameOrigin } from "@/lib/auth/request";
 import { requireAdmin } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { emailOrigin } from "@/lib/email/origin";
-import { audienceCount } from "@/lib/email/audience";
+import { campaignReach } from "@/lib/email/audience";
 import { processQueue } from "@/lib/email/queue";
 import { launchCampaign } from "@/lib/email/scheduler";
 import { assertSendable, finishCampaigns, loadCampaign } from "@/lib/admin/email";
@@ -25,10 +25,11 @@ export const POST = route(async (_req: Request, ctx: Ctx) => {
   const c = await loadCampaign(id);
   if (!EDITABLE.includes(c.status)) throw new ApiError(409, `This campaign is already ${c.status}.`);
   assertSendable(c);
-  if ((await audienceCount(c.audience, c.category)) === 0) throw new ApiError(400, "Nobody matches this audience, so there's no one to send it to.");
+  const reach = await campaignReach(c);
+  if (reach.email + reach.app === 0) throw new ApiError(400, "Nobody matches this audience, so there's no one to send it to.");
 
-  const queued = await launchCampaign(id);
   const origin = await emailOrigin();
+  const queued = await launchCampaign(id, new Date(), origin);
   const processed = await processQueue({ origin, limit: 200 });
 
   // Mark it sent if everything went out in this pass (otherwise the scheduler does it later).

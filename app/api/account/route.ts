@@ -6,7 +6,7 @@ import { assertSameOrigin } from "@/lib/auth/request";
 import { requireUser, SESSION_COOKIE } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { LEVEL_ORDER } from "@/content/curriculum";
-import { prefsOf } from "@/lib/db/schema";
+import { appPrefsOf, prefsOf } from "@/lib/db/schema";
 
 export const PATCH = route(async (req: Request) => {
   await assertSameOrigin();
@@ -17,6 +17,7 @@ export const PATCH = route(async (req: Request) => {
       name: z.string().trim().max(80).nullable().optional(),
       level: z.enum(LEVEL_ORDER as [string, ...string[]]).nullable().optional(),
       emailPrefs: z.object({ progress: z.boolean(), nudges: z.boolean(), news: z.boolean(), reminders: z.boolean(), plan: z.boolean() }).partial().optional(),
+      appPrefs: z.object({ progress: z.boolean(), news: z.boolean(), reminders: z.boolean(), plan: z.boolean() }).partial().optional(),
     }),
   );
   const db = await getDb();
@@ -24,6 +25,7 @@ export const PATCH = route(async (req: Request) => {
   if (input.name !== undefined) patch.name = input.name || null;
   if (input.level !== undefined) patch.level = input.level;
   if (input.emailPrefs) patch.emailPrefs = { ...prefsOf(user.emailPrefs), ...input.emailPrefs };
+  if (input.appPrefs) patch.appPrefs = { ...appPrefsOf(user.appPrefs), ...input.appPrefs };
   if (Object.keys(patch).length) await db.update(schema.users).set(patch).where(eq(schema.users.id, user.id));
   return json({ ok: true });
 });
