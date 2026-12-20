@@ -17,7 +17,17 @@ export function Journey({ available }: { available: string[] }) {
   const hydrated = useHydrated();
   const { level, chosen } = useLevel();
   const doneCount = ALL_LESSONS.filter((l) => p.completed[l.id]).length;
-  const last = p.last ? ALL_LESSONS.find((l) => l.id === p.last!.id) : undefined;
+  // Continue where you left off; if that lesson is done, offer the next unfinished one after it.
+  const lastIdx = p.last ? ALL_LESSONS.findIndex((l) => l.id === p.last!.id) : -1;
+  const resume =
+    lastIdx >= 0
+      ? !p.completed[ALL_LESSONS[lastIdx].id]
+        ? { lesson: ALL_LESSONS[lastIdx], step: p.last!.step }
+        : (() => {
+            const n = ALL_LESSONS.slice(lastIdx + 1).find((l) => ready.has(l.id) && !p.completed[l.id]);
+            return n ? { lesson: n, step: 0 } : undefined;
+          })()
+      : undefined;
   const start = CHAPTERS.find((c) => c.slug === LEVELS[level].start)!;
 
   return (
@@ -49,14 +59,16 @@ export function Journey({ available }: { available: string[] }) {
             />
           </div>
         </div>
-        {last && ready.has(last.id) && !p.completed[last.id] ? (
+        {resume && ready.has(resume.lesson.id) ? (
           <Link
-            href={`/learn/${last.chapter.slug}/${last.lesson.slug}${p.last!.step > 0 ? `?s=${p.last!.step}` : ""}`}
+            href={`/learn/${resume.lesson.chapter.slug}/${resume.lesson.lesson.slug}${resume.step > 0 ? `?s=${resume.step}` : ""}`}
             className="group flex items-center gap-4 rounded-[1.25rem] bg-signal px-5 py-4 text-signal-ink transition hover:brightness-110"
           >
             <span className="min-w-0">
-              <span className="block text-[11px] font-semibold tracking-wide uppercase opacity-60">Continue</span>
-              <span className="block max-w-56 truncate font-semibold">{last.lesson.title}</span>
+              <span className="block text-[11px] font-semibold tracking-wide uppercase opacity-60">
+                {resume.step > 0 ? "Continue" : "Up next"}
+              </span>
+              <span className="block max-w-56 truncate font-semibold">{resume.lesson.lesson.title}</span>
             </span>
             <span className="ml-auto text-xl transition group-hover:translate-x-0.5">→</span>
           </Link>
