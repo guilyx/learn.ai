@@ -1,0 +1,155 @@
+## A model is a *function*
+
+In chapter 1, k-nearest neighbours kept every example and searched through all of them for each new question. Most models work differently. They boil the data down to a handful of numbers and throw the examples away.
+
+To see how, start with something you already know: a **function**. A function takes an input and gives back an output. The Celsius-to-Fahrenheit rule from chapter 1 is one:
+
+```python
+def to_fahrenheit(c):
+    return c * 1.8 + 32
+```
+
+Give it 20, it gives back 68. Every time.
+
+This chapter has a new job: given an apartment's size, predict its price. Is there a function for that? Not a perfect one. But we can build one that's close, if we leave a couple of its numbers open.
+
+---
+
+## Add two *knobs*
+
+Look at the Fahrenheit rule again: multiply by a number, then add a number. Now imagine those two numbers aren't fixed. They're knobs you can turn.
+
+$$
+\text{price} = w \times \text{size} + b
+$$
+
+Size goes in, price comes out. **w** and **b** are the knobs.
+
+<FunctionMachine />
+
+Turn the dials (or use the sliders). The machine does the same sum every time, but each knob setting turns it into a different function. Set w to 1.8 and b to 32 and it's the Fahrenheit converter again.
+
+The numbers inside a model that you can change are called its **parameters**. This model has two.
+
+<Predict
+  question="Set w = 3 and b = 40. What price, in thousands of pounds, does the machine give a 100 m² flat?"
+  min={0}
+  max={600}
+  step={10}
+  unit="k"
+  answer={340}
+  tolerance={10}
+  explain="3 × 100 + 40 = 340. Multiply by w, then add b. That's all the machine ever does."
+/>
+
+---
+
+## Each knob has one *job*
+
+Here's the same model drawn as a line. Every size along the bottom gets a price up the side. Move one knob at a time.
+
+<KnobPlot />
+
+- **w** is the **slope**. It sets how steep the line is: how many thousand pounds each extra m² adds. With w = 3, every extra m² adds £3k.
+- **b** is the **intercept**. It sets where the line crosses the price axis: the price the model would give a flat of 0 m². No such flat exists, so think of b as a starting price that w then adds to.
+
+Switch on "Compare" to see a few lines side by side. Changing w swings the line. Changing b slides it.
+
+<KeyIdea>
+A model is a function with knobs. Turning the knobs changes *what it predicts*.
+</KeyIdea>
+
+<Analogy title="Two shower taps">
+A shower with a hot tap and a cold tap is one piece of plumbing, but every setting of the taps gives you different water. You find the right temperature by trying settings and feeling the result. A model is the plumbing. Its parameters are the taps. Training is finding the setting that feels right, except "feels right" will be a number.
+</Analogy>
+
+---
+
+## Which knob would you *turn*?
+
+<Quiz
+  question="Your line has the right tilt, but every prediction comes out £20k too low. What should you change?"
+  options={[
+    "Increase w",
+    "Increase b by 20",
+    "Decrease b by 20",
+    "Increase both w and b by 20",
+  ]}
+  answer={1}
+  feedback={[
+    "A bigger w would tilt the line. Small flats would barely change and big flats would jump, but every flat needs the same +20.",
+    null,
+    "That would make every prediction £20k lower still. You want them higher.",
+    "Adding 20 to w would add 20 × size to each price: an extra £1,200k for a 60 m² flat. Far too much.",
+  ]}
+  explain="b moves every prediction by the same amount, whatever the size. Adding 20 to b raises the whole line by £20k without changing its tilt."
+/>
+
+---
+
+## Knobs in *code*
+
+In code, the model is one line. The knobs become arguments.
+
+```python setup
+import numpy as np
+
+sizes = np.array([30, 42, 48, 54, 62, 69, 77, 86, 91, 103, 105, 115])
+prices = np.array([156, 182, 182, 184, 199, 234, 271, 268, 320, 362, 355, 402])
+```
+
+```python run title="A model with two knobs"
+def predict(size, w, b):
+    return w * size + b
+
+print(predict(60, w=3, b=40))      # one flat
+print(predict(sizes, w=3, b=40))   # twelve flats at once
+```
+
+The second line passes a NumPy array of 12 sizes, and the model prices all of them at once. Change `w` and `b` and run it again.
+
+<UnderTheHood title="More inputs, more knobs">
+
+Real price models use more than size. Add the number of bedrooms and the floor, and each input gets its own weight:
+
+$$
+\text{price} = w_1 \times \text{size} + w_2 \times \text{bedrooms} + w_3 \times \text{floor} + b
+$$
+
+That's four parameters. In general, a linear model with $n$ inputs has $n + 1$ parameters: one weight per input, plus the intercept. With the inputs in a vector $\mathbf{x}$ and the weights in $\mathbf{w}$, it's written $\hat{y} = \mathbf{w} \cdot \mathbf{x} + b$, and NumPy computes it as `x @ w + b`.
+
+</UnderTheHood>
+
+<DeepDive title="Parametric models, families and hyperparameters">
+
+Writing the model as $f_\theta(x) = w x + b$ with $\theta = (w, b)$ makes the idea precise: the equation defines a **family** of functions, here every non-vertical straight line, and the parameters $\theta$ pick one member. Choosing the family is a modelling decision. Choosing $\theta$ is training.
+
+A model with a fixed number of parameters is **parametric**. k-NN from chapter 1 is **non-parametric**: what it stores grows with the data. Its $k$ is a **hyperparameter**, a setting you choose rather than learn. The learning rate in chapter 3 is another.
+
+Parameter counts span a huge range. This model has 2. GPT-3 has about 175 billion (Brown et al., 2020). The idea is the same: a fixed function shape, and numbers that training sets.
+
+</DeepDive>
+
+---
+
+## Which setting is *right*?
+
+You now have a model with two knobs and a way to run it. One question is left, and it's the big one: **which values of w and b should we use?**
+
+To answer that, we need two things:
+
+1. **Data**: real flats with real prices, so we can see how a setting does.
+2. **A score**: one number that says how good a setting is, so "better" means something.
+
+The next two lessons build each of them.
+
+<Recap>
+
+- A **model** is a function: input in, prediction out.
+- Its **parameters** are the knobs: numbers you can change to get a different function.
+- For a straight line, **w** (the slope) sets the tilt and **b** (the intercept) sets the height.
+- Training means choosing the parameter values. We haven't done that yet.
+
+</Recap>
+
+Next, you'll fit the line to twelve real-looking flats by hand.

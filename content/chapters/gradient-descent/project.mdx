@@ -1,0 +1,278 @@
+## Project: Teach a line to *fit itself*
+
+<Brief
+  goal="Implement gradient descent from scratch and use it to fit the flat-price line, with no formula and no grid."
+  time="25 min"
+  skills={["NumPy", "Partial derivatives", "Gradient descent", "Learning rates", "Feature scaling"]}
+>
+
+In chapter 2 you found the best line by trying six thousand of them. Now you'll start from a terrible line, w = 0 and b = 0, and let gradient descent walk it to the best one. Then you'll tune the learning rate and make training dramatically faster.
+
+</Brief>
+
+The code cells in this project share memory, like a notebook. Run them in order. Your code is saved on this device, so you can leave and come back.
+
+```python setup
+import numpy as np
+import matplotlib.pyplot as plt
+
+sizes = np.array([30, 42, 48, 54, 62, 69, 77, 86, 91, 103, 105, 115])
+prices = np.array([156, 182, 182, 184, 199, 234, 271, 268, 320, 362, 355, 402])
+
+x = sizes / 100   # size in 100 m²
+y = prices / 100  # price in £100k
+
+_w_best, _b_best = np.polyfit(x, y, 1)
+BEST_LOSS = np.mean((_w_best * x + _b_best - y) ** 2)   # the lowest loss any line can reach
+```
+
+---
+
+<Milestone n={1} title="Meet the data again" />
+
+Same twelve flats, in this chapter's units: `x` is size in hundreds of m², `y` is price in hundreds of thousands of pounds. `BEST_LOSS` is the lowest MSE any straight line can reach on this data. You'll use it to judge how close training gets.
+
+```python run title="The data"
+print("x:", x)
+print("y:", y)
+print(f"lowest possible loss: {BEST_LOSS:.5f}")
+
+plt.scatter(x, y)
+plt.xlabel("size (100 m²)")
+plt.ylabel("price (£100k)")
+plt.show()
+```
+
+---
+
+<Milestone n={2} title="The loss" />
+
+Write the MSE of the line `w * x + b` on this data.
+
+```python exercise title="loss(w, b)" hint="Predictions are w * x + b. Subtract y, square, then np.mean."
+def loss(w, b):
+    # mean squared error of the line w * x + b on the data x, y
+    ...
+```
+
+```python tests
+assert abs(loss(3, 0.4) - 0.029708) < 1e-6, f"loss(3, 0.4) should be about 0.02971, got {loss(3, 0.4)}"
+assert abs(loss(0, 0) - np.mean(y ** 2)) < 1e-12, "the line 0 predicts 0 for every flat, so its loss is the average of y squared"
+assert abs(loss(_w_best, _b_best) - BEST_LOSS) < 1e-12, "the best line's loss should equal BEST_LOSS"
+```
+
+```python solution
+def loss(w, b):
+    return np.mean((w * x + b - y) ** 2)
+```
+
+---
+
+<Milestone n={3} title="The gradients" />
+
+Each knob needs its own slope. For MSE:
+
+$$
+\frac{\partial L}{\partial w} = \frac{2}{n}\sum_i (w x_i + b - y_i)\,x_i, \qquad
+\frac{\partial L}{\partial b} = \frac{2}{n}\sum_i (w x_i + b - y_i)
+$$
+
+```python exercise title="gradients(w, b)" hint="errors = w * x + b - y. Then dw = 2 * np.mean(errors * x) and db = 2 * np.mean(errors). Return (dw, db)."
+def gradients(w, b):
+    # return (dL/dw, dL/db)
+    ...
+```
+
+```python tests
+_h = 1e-6
+for _w, _b in [(0, 0), (1.5, -0.5), (4, 1)]:
+    _dw, _db = gradients(_w, _b)
+    _nw = (loss(_w + _h, _b) - loss(_w - _h, _b)) / (2 * _h)
+    _nb = (loss(_w, _b + _h) - loss(_w, _b - _h)) / (2 * _h)
+    assert abs(_dw - _nw) < 1e-5, f"dL/dw at w={_w}, b={_b} should be about {_nw:.4f}, got {_dw:.4f}"
+    assert abs(_db - _nb) < 1e-5, f"dL/db at w={_w}, b={_b} should be about {_nb:.4f}, got {_db:.4f}"
+assert np.allclose(gradients(_w_best, _b_best), (0, 0), atol=1e-9), "both slopes should be zero at the best line"
+```
+
+```python solution
+def gradients(w, b):
+    errors = w * x + b - y
+    return 2 * np.mean(errors * x), 2 * np.mean(errors)
+```
+
+The tests check your formula against the nudge-each-way estimate from lesson 2. Real projects check gradient code the same way. It's called **gradient checking**.
+
+---
+
+<Milestone n={4} title="The training loop" />
+
+Now the heart of it. Start from `w`, `b`, and take `steps` steps of gradient descent. Keep a history of the loss so you can watch it fall.
+
+```python exercise title="train(w, b, lr, steps)" hint="history = [loss(w, b)]. In a loop: dw, db = gradients(w, b); w = w - lr * dw; b = b - lr * db; history.append(loss(w, b)). Return w, b, history."
+def train(w, b, lr, steps):
+    # return (final w, final b, history)
+    # history[0] is the starting loss, history[i] the loss after i steps
+    ...
+```
+
+```python tests
+_w, _b, _hist = train(0, 0, 0.5, 1000)
+assert len(_hist) == 1001, f"history should have steps + 1 = 1001 losses, got {len(_hist)}"
+assert abs(_hist[0] - loss(0, 0)) < 1e-12, "history[0] should be the loss before any step"
+assert abs(_w - _w_best) < 1e-3 and abs(_b - _b_best) < 1e-3, f"after 1000 steps at lr 0.5 you should reach w ≈ {_w_best:.3f}, b ≈ {_b_best:.3f}; got w = {_w:.3f}, b = {_b:.3f}"
+assert all(_q <= _p + 1e-12 for _p, _q in zip(_hist, _hist[1:])), "with lr = 0.5 the loss should never go up"
+```
+
+```python solution
+def train(w, b, lr, steps):
+    history = [loss(w, b)]
+    for _ in range(steps):
+        dw, db = gradients(w, b)
+        w = w - lr * dw
+        b = b - lr * db
+        history.append(loss(w, b))
+    return w, b, history
+```
+
+---
+
+<Milestone n={5} title="Watch it learn" />
+
+Train from a terrible start and look at what happened.
+
+```python run title="Train and plot"
+w, b, history = train(0, 0, lr=0.5, steps=300)
+print(f"learned:    w = {w:.4f}, b = {b:.4f}, loss = {history[-1]:.5f}")
+print(f"np.polyfit: w = {_w_best:.4f}, b = {_b_best:.4f}, loss = {BEST_LOSS:.5f}")
+
+fig, (left, right) = plt.subplots(1, 2, figsize=(9, 3.5))
+left.plot(history, color="C1")
+left.set_yscale("log")
+left.set_xlabel("step")
+left.set_ylabel("loss")
+left.set_title("loss curve")
+right.scatter(x, y)
+right.plot([0.25, 1.2], [w * 0.25 + b, w * 1.2 + b], color="C2", linewidth=2.5)
+right.set_xlabel("size (100 m²)")
+right.set_title("learned line")
+plt.tight_layout()
+plt.show()
+```
+
+The line taught itself: from w = 0, b = 0 to the same answer as `np.polyfit`, using nothing but slopes. In the loss curve, the steep drop is the first few steps across the valley. The long tail is the slow creep along the valley floor.
+
+---
+
+<Milestone n={6} title="Tune the learning rate" />
+
+How many steps does training need? Count them. Start at w = 0, b = 0 and step until the loss is within 1% of `BEST_LOSS`. If the loss blows up, give up and return `None`.
+
+```python exercise title="steps_to_fit(lr)" hint="w, b = 0.0, 0.0. Loop for step in range(max_steps): if loss(w, b) <= BEST_LOSS * 1.01, return step. If the loss isn't finite or is over 1e6, return None. Otherwise take one gradient step. After the loop, return None."
+def steps_to_fit(lr, max_steps=5000):
+    # number of steps from (0, 0) until loss <= BEST_LOSS * 1.01, or None
+    ...
+```
+
+```python tests
+assert steps_to_fit(0.5) in (73, 74, 75), f"with lr = 0.5 it should take about 74 steps, got {steps_to_fit(0.5)}"
+assert steps_to_fit(0.1) in (373, 374, 375), f"with lr = 0.1 it should take about 374 steps, got {steps_to_fit(0.1)}"
+assert steps_to_fit(0.7) is None, "with lr = 0.7 training diverges, so return None"
+```
+
+```python solution
+def steps_to_fit(lr, max_steps=5000):
+    w, b = 0.0, 0.0
+    for step in range(max_steps):
+        current = loss(w, b)
+        if current <= BEST_LOSS * 1.01:
+            return step
+        if not np.isfinite(current) or current > 1e6:
+            return None
+        dw, db = gradients(w, b)
+        w, b = w - lr * dw, b - lr * db
+    return None
+```
+
+```python run title="Compare learning rates"
+for lr in [0.05, 0.1, 0.3, 0.5, 0.6, 0.63, 0.65]:
+    n = steps_to_fit(lr)
+    print(f"lr = {lr:<5} →  {'diverges' if n is None else f'{n} steps'}")
+```
+
+Bigger is faster, up to a point. At 0.63 the zig-zag across the valley barely shrinks, and at 0.65 it grows. The steepest direction of the valley sets the limit, at about 0.64. That's the trade-off from lesson 3, now with two knobs.
+
+---
+
+<Milestone n={7} title="Make it fast: standardise" />
+
+The valley is long and thin because every size is positive, so w and b get tangled. Standardise the sizes: subtract their mean and divide by their standard deviation.
+
+```python exercise title="standardise(v)" hint="return (v - v.mean()) / v.std()"
+def standardise(v):
+    # return v rescaled to mean 0 and standard deviation 1
+    ...
+```
+
+```python tests
+_s = standardise(x)
+assert abs(_s.mean()) < 1e-12, "the standardised values should have mean 0"
+assert abs(_s.std() - 1) < 1e-12, "the standardised values should have standard deviation 1"
+assert np.allclose(standardise(np.array([1.0, 2.0, 3.0])), [-1.224745, 0, 1.224745]), "standardise([1, 2, 3]) should give about [-1.22, 0, 1.22]"
+```
+
+```python solution
+def standardise(v):
+    return (v - v.mean()) / v.std()
+```
+
+Your `loss` and `gradients` read the global `x`, so you can train on standardised sizes by swapping it in, then put the original back.
+
+```python run title="As measured vs. standardised"
+x_raw = x
+x = standardise(x_raw)          # train on standardised sizes
+fast = steps_to_fit(0.3)
+w_s, b_s, _ = train(0, 0, 0.3, 50)   # 50 steps, to land right on the bottom
+x = x_raw                       # put the original sizes back
+slow = steps_to_fit(0.3)
+
+print(f"as measured:  {slow} steps")
+print(f"standardised: {fast} steps")
+
+# turn the standardised line back into the original units
+w = w_s / x_raw.std()
+b = b_s - w_s * x_raw.mean() / x_raw.std()
+print(f"\nback in original units: w = {w:.4f}, b = {b:.4f}")
+print(f"np.polyfit:             w = {_w_best:.4f}, b = {_b_best:.4f}")
+```
+
+Same data, same learning rate, same line at the end: 124 steps become 6. Nothing about gradient descent changed. Only the shape of the valley did.
+
+<KeyIdea>
+Gradient descent is simple. Making it *fast* is mostly about the shape of the landscape, and you can often change that shape by rescaling the inputs.
+</KeyIdea>
+
+---
+
+## You taught a line to *fit itself*
+
+You started from a line that predicted £0 for every flat, and wrote the code that walked it to the best line, using nothing but slopes.
+
+<Recap>
+
+- `loss` scores a line. `gradients` gives the slope for each knob.
+- `train` repeats one rule: step every knob against its slope.
+- The learning rate trades speed against stability. Past a limit, training diverges.
+- Standardising the inputs turned a long valley into a round bowl and cut 124 steps to 6.
+- The same loop, with more knobs and backpropagation for the slopes, trains neural networks.
+
+</Recap>
+
+<Stretch>
+
+- **Momentum.** Keep a velocity for each knob: `vw = 0.9 * vw + dw`, then `w -= lr * vw` (same for b). On the sizes as measured, how many steps does it take now with a smaller learning rate, like 0.1?
+- **Mini-batches.** At each step, compute the gradient on 4 randomly chosen flats instead of all 12 (seed your generator with `np.random.default_rng(0)`). Plot the loss curve. Why is it bumpy?
+- **A curve.** Add a third knob for size squared: `w2 * x**2 + w * x + b`. Work out its slope, add it to the loop, and see whether it beats the straight line's loss.
+
+</Stretch>
+
+Next chapter: classification. The same downhill walk, but the model has to say yes or no.

@@ -1,0 +1,182 @@
+## How big a *step*?
+
+Gradient descent has one number you choose yourself: the **learning rate**. It scales every step:
+
+$$
+w_{\text{new}} = w - \text{learning rate} \times \text{slope}
+$$
+
+The slope says which way to go. The learning rate says how boldly to go. It isn't learned from the data. It's a **hyperparameter**, a setting you pick before training, like k in k-nearest neighbours.
+
+Pick it badly and training fails in one of two ways: it crawls, or it never settles.
+
+```python setup
+import numpy as np
+import matplotlib.pyplot as plt
+
+sizes = np.array([30, 42, 48, 54, 62, 69, 77, 86, 91, 103, 105, 115])
+prices = np.array([156, 182, 182, 184, 199, 234, 271, 268, 320, 362, 355, 402])
+
+x = sizes / 100   # size in 100 m²
+y = prices / 100  # price in £100k
+
+def loss_w(w):
+    # the loss with b frozen at 0.4
+    return np.mean((w * x + 0.4 - y) ** 2)
+
+def slope_w(w):
+    # the exact slope of loss_w
+    return 2 * np.mean((w * x + 0.4 - y) * x)
+```
+
+---
+
+## Three *learning rates*
+
+Same curve, same starting point at w = 1, same rule. Only the learning rate is different. Press Play.
+
+<LearningRateRace />
+
+- **0.1, too small.** Every step goes the right way, but they're tiny. After 20 steps it's at w = 2.84, still short of the bottom at 2.99. It needs 35 steps to get within 1% of the lowest loss.
+- **0.6, about right.** A big first step, then a few small ones. It's within 1% of the lowest loss after 4 steps.
+- **1.7, too big.** The first step jumps clean over the valley, to w = 5.11. Each jump lands further up the other side than the last, and after 9 steps it's off the chart. This is called **divergence**: the loss grows instead of shrinking.
+
+The bottom chart tells the same story as loss against steps. That chart is what you'd watch while training a real model, because there you can't see the landscape.
+
+---
+
+## Find the *edge*
+
+Now you pick the learning rate. Change it, then press Play. Start low and work your way up.
+
+<SlopeWalker start={1} lr={0.3} lrControl />
+
+At small learning rates the ball creeps up to the bottom from one side. Somewhere it starts landing on the far side and bouncing back. Higher still, the bounces grow.
+
+<Predict
+  question="Experiment above, then lock in: at roughly what learning rate does the ball start landing on the far side of the bottom?"
+  min={0}
+  max={2}
+  step={0.05}
+  answer={0.8}
+  tolerance={0.15}
+  explain="About 0.82. Below that, the ball approaches from one side. Between 0.82 and about 1.64 it overshoots but the bounces shrink, so it still settles. Above 1.64 the bounces grow and it diverges."
+/>
+
+<UnderTheHood title="Where 0.82 and 1.64 come from">
+
+This curve is a parabola, so its slope is a straight line: slope ≈ 1.22 × (w − 2.99). Put that into the update rule and subtract 2.99 from both sides:
+
+$$
+w_{\text{new}} - 2.99 = (1 - 1.22 \times \text{lr})\,(w - 2.99)
+$$
+
+Every step multiplies the distance to the bottom by $1 - 1.22 \times \text{lr}$.
+
+- Between 0 and 1: you get closer from the same side. That's lr below 1 ÷ 1.22 ≈ 0.82.
+- Between −1 and 0: you land on the other side, but closer. That's lr between 0.82 and 1.64.
+- Below −1: you land on the other side, further away. That's lr above 2 ÷ 1.22 ≈ 1.64. Divergence.
+
+At exactly lr = 0.82 the factor is 0 and you land on the bottom in one step. The number 1.22 is the curve's **curvature**: steeper bowls need smaller learning rates.
+
+</UnderTheHood>
+
+---
+
+## Your turn: *descend*
+
+Write gradient descent as a function that returns every w it visits. `slope_w(w)` gives you the exact slope.
+
+```python exercise title="descend(w, lr, steps)" hint="Start a list with the starting w. In a loop that runs `steps` times, compute w = w - lr * slope_w(w) and append it."
+def descend(w, lr, steps):
+    # return a list of every w visited: the start plus one per step
+    ...
+```
+
+```python tests
+assert len(descend(5.5, 0.3, 10)) == 11, "descend(w, lr, 10) should return 11 values: the start plus 10 steps"
+assert descend(5.5, 0.3, 10)[0] == 5.5, "the first value should be the starting w"
+assert abs(descend(5.5, 0.3, 50)[-1] - 2.9885) < 1e-3, "with lr = 0.3, 50 steps should end very close to w = 2.9885"
+_path = descend(1.0, 1.7, 10)
+assert abs(_path[-1] - 2.9885) > abs(_path[0] - 2.9885), "with lr = 1.7 the path should end further from the bottom than it started"
+```
+
+```python solution
+def descend(w, lr, steps):
+    path = [w]
+    for _ in range(steps):
+        w = w - lr * slope_w(w)
+        path.append(w)
+    return path
+```
+
+---
+
+## Read the loss *curve*
+
+In real training you can't see the landscape. You see the loss after each step, plotted as a **loss curve**. Its shape tells you whether the learning rate is right.
+
+```python run autorun title="Loss curves for four learning rates"
+for lr in [0.1, 0.6, 1.2, 1.7]:
+    path = descend(1.0, lr, 25)
+    plt.plot([loss_w(w) for w in path], marker="o", markersize=3, label=f"lr = {lr}")
+
+plt.yscale("log")
+plt.xlabel("step")
+plt.ylabel("loss (log scale)")
+plt.legend()
+plt.show()
+```
+
+Smooth and fast to the floor is what you want. 1.2 overshoots every time but still settles. 1.7 climbs.
+
+<Quiz
+  question="You're training a model. The loss falls smoothly but very slowly, and it's still falling after thousands of steps. What should you try first?"
+  options={[
+    "Increase the learning rate",
+    "Decrease the learning rate",
+    "Change the starting point",
+    "Stop: slow and steady means it has converged",
+  ]}
+  answer={0}
+  feedback={[
+    null,
+    "A smaller learning rate would make the steps even smaller. It's already crawling.",
+    "For a bowl like this, every start ends in the same place. The speed comes from the step size.",
+    "Converged means the loss has stopped falling. Still falling means there's more to gain.",
+  ]}
+  explain="A smooth, slow decline is the signature of a learning rate that's too small. Try a few times bigger and watch that the curve stays smooth."
+/>
+
+---
+
+## Choosing it in *practice*
+
+There's no formula that gives you the perfect learning rate for a real model. People find it by trying.
+
+<Callout kind="tip" title="A simple recipe">
+Try learning rates spaced about three times apart: 0.001, 0.003, 0.01, 0.03, 0.1 and so on. Train briefly with each and look at the loss curves. Pick the largest one where the loss still falls smoothly.
+</Callout>
+
+<DeepDive title="Schedules, curvature and adaptive optimisers">
+
+The bound $\text{lr} < 2 / \text{curvature}$ holds in general: for a smooth loss with Hessian $H$, gradient descent is stable only if $\text{lr} < 2/\lambda_{\max}(H)$. Newton's method sidesteps the choice by dividing the gradient by the curvature (multiplying by $H^{-1}$), which reaches the bottom of any quadratic in one step. It's rarely used for big models because $H$ has one row and one column per parameter.
+
+In practice the learning rate often changes during training. A **schedule** starts larger to cover ground and shrinks it later to settle precisely, sometimes after a short **warmup** where it ramps up from near zero. **Adaptive optimisers** such as Adam (Kingma & Ba, 2015) keep a separate step size for every parameter, scaled using running averages of past gradients and their squares. They're far less sensitive to the exact learning rate, which is why they're the default for neural networks.
+
+</DeepDive>
+
+---
+
+## The *recap*
+
+<Recap>
+
+- The **learning rate** scales every step. It's a hyperparameter you choose.
+- Too small: correct but slow. Too big: overshoots, and past a limit it **diverges**.
+- The limit depends on how sharply curved the loss is. Steeper bowls need smaller steps.
+- Watch the **loss curve** to judge the learning rate: smooth and fast to the floor is the goal.
+
+</Recap>
+
+Next: two knobs at once, and the arrow that points downhill on the whole map.

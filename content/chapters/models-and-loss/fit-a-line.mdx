@@ -1,0 +1,171 @@
+## Twelve flats for *sale*
+
+An estate agent gives you the size and asking price of twelve flats in one neighbourhood. Here are four of them:
+
+| Size | Price |
+| --- | --- |
+| 30 m² | £156k |
+| 62 m² | £199k |
+| 86 m² | £268k |
+| 115 m² | £402k |
+
+Bigger flats cost more. But not by a fixed rule: two flats of similar size can differ by tens of thousands, because of a view, a balcony or a tired kitchen.
+
+Your job in this lesson: draw the straight line that best captures "bigger costs more". That line is the model from the last lesson, `price = w × size + b`, and drawing it means choosing w and b.
+
+```python setup
+import numpy as np
+
+sizes = np.array([30, 42, 48, 54, 62, 69, 77, 86, 91, 103, 105, 115])
+prices = np.array([156, 182, 182, 184, 199, 234, 271, 268, 320, 362, 355, 402])
+```
+
+---
+
+## Draw it by *eye*
+
+Each dot is one flat. Drag the round handles to tilt the line. Drag the line itself to slide it up or down. Make it run through the middle of the cloud.
+
+<LineFitter />
+
+Notice what happens to w and b as you go. Every position of the line is one setting of the two knobs. A good line here has a slope close to 3: each extra m² adds roughly £3k.
+
+<UnderTheHood title="How two handles set w and b">
+
+The handles sit at sizes $x_1 = 25$ and $x_2 = 120$. If their heights are $y_1$ and $y_2$, the line through them has
+
+$$
+w = \frac{y_2 - y_1}{x_2 - x_1}, \qquad b = y_1 - w\,x_1
+$$
+
+Rise over run for the slope, then work back to where the line would meet size 0. Two points pin down a line, which is why two knobs are enough.
+
+</UnderTheHood>
+
+---
+
+## How far off is *each* flat?
+
+The line gives a price for every size. That price is the model's **prediction** for that flat. The real price is usually a bit above or below it.
+
+The gap between them is called the **residual**:
+
+$$
+\text{residual} = \text{real price} - \text{predicted price}
+$$
+
+<LineFitter residuals />
+
+The vertical bars are the residuals. A flat above the line has a positive residual: it costs more than the line predicts. A flat below has a negative one. Tap a flat to see its numbers.
+
+<Callout kind="try">
+Tilt and slide the line until the bars look as short as you can get them. You'll find that shortening one bar often lengthens another.
+</Callout>
+
+---
+
+## Many misses, one *score*
+
+Twelve bars are hard to judge by eye. Here's one way to boil them down: ignore whether each flat is above or below, and take the average length of the bars. Call it the **average miss**. A line with an average miss of £20k is, on average, £20k off.
+
+<Predict
+  question="Guess before you look: the best possible straight line through these twelve flats has an average miss of about how many thousand pounds?"
+  min={0}
+  max={50}
+  step={1}
+  unit="k"
+  answer={14}
+  tolerance={3}
+  explain="About £13.9k. Even the best straight line misses each flat by about £14k on average. A line can't capture the balcony or the tired kitchen, so some error always remains."
+/>
+
+<LineFitter residuals score best />
+
+Try to beat it by hand, then press "Show the best line" to compare.
+
+<KeyIdea>
+Fitting a line means choosing w and b so that the misses across *all* the data are small.
+</KeyIdea>
+
+---
+
+## The average miss in *code*
+
+Here's the same calculation in Python. `predicted` holds all twelve predictions at once, and `np.abs` drops the minus signs.
+
+```python run title="Score a line"
+w, b = 3, 40
+
+predicted = w * sizes + b
+residuals = prices - predicted
+
+print("residuals:", residuals)
+print("average miss:", np.mean(np.abs(residuals)))
+```
+
+Try the `w` and `b` from your hand-drawn line. Then wrap it into a function.
+
+```python exercise title="average_miss(w, b)" hint="Compute w * sizes + b, subtract it from prices, take np.abs, then np.mean."
+def average_miss(w, b):
+    # return the average size of the residuals for the line w, b
+    ...
+```
+
+```python tests
+assert abs(average_miss(3, 40) - 14.083) < 0.01, f"average_miss(3, 40) should be about 14.08, got {average_miss(3, 40)}"
+assert abs(average_miss(0, 0) - prices.mean()) < 1e-9, "a line at 0 misses each flat by its whole price, so the average miss should equal the average price"
+assert average_miss(3, 40) >= 0, "the average miss can never be negative: use np.abs on the residuals"
+```
+
+```python solution
+def average_miss(w, b):
+    residuals = prices - (w * sizes + b)
+    return np.mean(np.abs(residuals))
+```
+
+---
+
+## What does a good fit *mean*?
+
+<Quiz
+  question="Line A passes exactly through two flats but misses the other ten by £60k each. Line B doesn't touch any flat but is within £15k of every one. Which fits the data better?"
+  options={[
+    "Line A, because it gets two flats exactly right",
+    "Line B, because its misses are small everywhere",
+    "They're equally good",
+    "You can't compare lines that miss different flats",
+  ]}
+  answer={1}
+  feedback={[
+    "Two perfect guesses don't make up for ten big misses. Line A's average miss is £50k.",
+    null,
+    "Line A's average miss is 10 × 60 ÷ 12 = £50k. Line B's is at most £15k.",
+    "You can: that's exactly what a score like the average miss is for. It puts every line on the same scale.",
+  ]}
+  explain="Fit is about all the data, not a few points. Line B's average miss is at most £15k against Line A's £50k."
+/>
+
+<DeepDive title="The best line goes through two flats">
+
+The line with the smallest average miss is called the **least absolute deviations** (LAD) fit. Here it's $w \approx 3.07$, $b \approx 34.7$, and it passes exactly through the 48 m² and the 77 m² flats.
+
+That's not luck. The average miss is a sum of $|y_i - w x_i - b|$ terms, which is piecewise linear in $(w, b)$. Minimising it is a linear programme, and some optimum always sits at a corner of the feasible region, which here means a line through two data points. With twelve flats there are only 66 pairs, so the visual finds the best line by trying them all. For large datasets you'd use a linear programming solver instead.
+
+LAD dates back to Boscovich in the 1750s, half a century before least squares, which you'll meet in the next lesson.
+
+</DeepDive>
+
+---
+
+## The *recap*
+
+<Recap>
+
+- Fitting a line means choosing its two parameters, w and b.
+- The model's **prediction** for a flat is the height of the line at its size.
+- A **residual** is real minus predicted: positive above the line, negative below.
+- To compare lines we need a single **score**. The average miss is one: the mean of the residuals' sizes.
+
+</Recap>
+
+The average miss is only one way to score a line. Next: why most of machine learning squares the misses instead.

@@ -1,0 +1,223 @@
+## Two knobs, two *slopes*
+
+So far b has been frozen. Now let both knobs move. On the map from lesson 1, you're standing at one spot, (w, b), and you need to know which way is downhill.
+
+Use the same trick as before, one knob at a time:
+
+- Nudge w a tiny bit, holding b still, and see how the loss changes. That's the **slope with respect to w**, written $\partial L / \partial w$.
+- Nudge b, holding w still. That's the **slope with respect to b**, $\partial L / \partial b$.
+
+Each is called a **partial derivative**. Put them side by side and you get the **gradient**: one slope per knob.
+
+$$
+\nabla L = \left( \frac{\partial L}{\partial w},\; \frac{\partial L}{\partial b} \right)
+$$
+
+Drawn on the map, the gradient is an arrow. It points in the direction where the loss climbs fastest: straight uphill, at right angles to the contour line you're standing on.
+
+<ContourDescent parts />
+
+The two dashed arrows are the two slopes. The solid arrow combines them. Tap the map to move the starting point and watch how the arrow always points away from the bottom, across the rings.
+
+```python setup
+import numpy as np
+import matplotlib.pyplot as plt
+
+sizes = np.array([30, 42, 48, 54, 62, 69, 77, 86, 91, 103, 105, 115])
+prices = np.array([156, 182, 182, 184, 199, 234, 271, 268, 320, 362, 355, 402])
+
+x = sizes / 100   # size in 100 m²
+y = prices / 100  # price in £100k
+
+def loss(w, b):
+    return np.mean((w * x + b - y) ** 2)
+```
+
+---
+
+## Step against the *gradient*
+
+The update rule is the same as before, applied to every knob at once, each with its own slope:
+
+$$
+w_{\text{new}} = w - \text{lr} \times \frac{\partial L}{\partial w}, \qquad
+b_{\text{new}} = b - \text{lr} \times \frac{\partial L}{\partial b}
+$$
+
+In words: work out the gradient, then step the opposite way. Press Play and watch the path.
+
+<ContourDescent />
+
+The dashed arrow is the next step: against the gradient, scaled by the learning rate. Look at the path. It doesn't head for the bottom. It zig-zags across the valley, then creeps along the valley floor. We'll see why in a moment.
+
+<Quiz
+  question="Gradient descent reaches the exact lowest point of the map. What is the gradient there?"
+  options={[
+    "It points along the valley floor",
+    "Both slopes are zero",
+    "It points straight up the steepest wall",
+    "It can't be calculated at the bottom",
+  ]}
+  answer={1}
+  feedback={[
+    "If it pointed anywhere, there would be a lower point in the opposite direction. But this is the lowest point.",
+    null,
+    "That's true near the bottom, but at the exact bottom every direction is flat to start with.",
+    "It can. The formula works anywhere. Here it gives zero for both knobs.",
+  ]}
+  explain="At the bottom, nudging either knob doesn't change the loss at first, so both partial derivatives are zero. The gradient is (0, 0), and the steps stop."
+/>
+
+---
+
+## Gradients in *code*
+
+For MSE, each partial derivative has an exact formula. They look alike: each averages the errors, but the w-slope weights each error by that flat's size.
+
+$$
+\frac{\partial L}{\partial w} = \frac{2}{n}\sum_i (w x_i + b - y_i)\,x_i, \qquad
+\frac{\partial L}{\partial b} = \frac{2}{n}\sum_i (w x_i + b - y_i)
+$$
+
+```python exercise title="gradient(w, b)" hint="Compute errors = w * x + b - y once. Then dw = 2 * np.mean(errors * x) and db = 2 * np.mean(errors). Return them as a pair."
+def gradient(w, b):
+    # return (dL/dw, dL/db) for the MSE of the line w, b
+    ...
+```
+
+```python tests
+_h = 1e-6
+_num = ((loss(1 + _h, 1) - loss(1 - _h, 1)) / (2 * _h), (loss(1, 1 + _h) - loss(1, 1 - _h)) / (2 * _h))
+_g = gradient(1, 1)
+assert len(_g) == 2, "return two numbers: (dw, db)"
+assert abs(_g[0] - _num[0]) < 1e-5, f"dL/dw at (1, 1) should be about {_num[0]:.4f}, got {_g[0]:.4f}"
+assert abs(_g[1] - _num[1]) < 1e-5, f"dL/db at (1, 1) should be about {_num[1]:.4f}, got {_g[1]:.4f}"
+_wb = np.polyfit(x, y, 1)
+assert np.allclose(gradient(*_wb), (0, 0), atol=1e-9), "at the best line both slopes should be zero"
+```
+
+```python solution
+def gradient(w, b):
+    errors = w * x + b - y
+    return 2 * np.mean(errors * x), 2 * np.mean(errors)
+```
+
+<UnderTheHood title="One formula for any number of knobs">
+
+Put the inputs in a matrix $X$ with one row per flat and a column of ones for b, and the knobs in a vector $\theta = (w, b)$. The predictions are $X\theta$, and the whole gradient is
+
+$$
+\nabla L = \frac{2}{n} X^\top (X\theta - y)
+$$
+
+In NumPy: `X = np.column_stack([x, np.ones_like(x)])`, then `grad = 2 / len(y) * X.T @ (X @ theta - y)`. A model with 3 inputs or 300 uses the same line. Only the number of columns changes.
+
+</UnderTheHood>
+
+Now run the same descent as the visual: start at w = 1.2, b = −0.8, learning rate 0.5.
+
+```python run title="Gradient descent, two knobs"
+w, b = 1.2, -0.8
+lr = 0.5
+path = [(w, b)]
+
+for step in range(1, 151):
+    dw, db = gradient(w, b)
+    w, b = w - lr * dw, b - lr * db
+    path.append((w, b))
+    if step % 25 == 0:
+        print(f"step {step:>2}:  w = {w:.3f}   b = {b:.3f}   loss = {loss(w, b):.5f}")
+
+ws = np.linspace(0, 6, 120)
+bs = np.linspace(-1.8, 2.5, 120)
+grid = np.array([[loss(a, c) for a in ws] for c in bs])
+plt.contour(ws, bs, np.log(grid), levels=15, linewidths=0.8)
+plt.plot(*zip(*path), marker="o", markersize=3, color="C2")
+plt.xlabel("w")
+plt.ylabel("b")
+plt.show()
+```
+
+It ends at w ≈ 3.00, b ≈ 0.39: the best line from chapter 2, found without a formula and without a map. Notice the loss is nearly at its floor by step 50, but the knobs keep creeping along the flat valley floor for a long while after.
+
+---
+
+## Why it *zig-zags*
+
+The gradient points straight downhill from where you stand. In a round bowl, that's straight at the bottom. In a long, thin valley, straight downhill is mostly *across* the valley, towards the nearest wall, not along it towards the bottom.
+
+So each step crosses the valley and overshoots. The next crosses back. Progress along the valley comes only from the small sideways part of each step.
+
+The valley is thin because every size in the data is positive, between 0.3 and 1.15. Raising w lifts every prediction, and so does raising b, so the two knobs do nearly the same job and get tangled.
+
+The fix is to change the inputs, not the method. **Standardise** the sizes: subtract their average and divide by their standard deviation. Now they're centred on zero, with a standard deviation of 1. Turning w tilts the line around the middle of the data instead of lifting it, and the two knobs stop interfering.
+
+<Predict
+  question="With sizes as measured and learning rate 0.5, gradient descent takes 49 steps to reach the bottom from the starting point below. Switch to standardised sizes and press Play. How many steps will it take now?"
+  min={1}
+  max={60}
+  step={1}
+  answer={1}
+  tolerance={3}
+  explain="One. The contours become circles, so the gradient points straight at the bottom, and for this bowl a learning rate of 0.5 happens to be exactly the right size to land there. Try other learning rates: they take a few more steps, but the path stays straight."
+/>
+
+<ContourDescent scaling />
+
+<Callout kind="tip">
+Scaling inputs before training is standard practice for exactly this reason. You saw a version of it in the fruit-sorter project, where weight in grams drowned out sweetness.
+</Callout>
+
+---
+
+## From two knobs to *billions*
+
+Nothing in the recipe depends on there being two knobs. A model with a million parameters has a gradient with a million slopes, one per knob, and every knob takes its own step against its own slope, all at the same time.
+
+Two practical tricks make that possible for big models:
+
+- **Backpropagation** computes all the slopes in one backward sweep through the model, instead of nudging each knob separately. That's chapter 6.
+- **Stochastic gradient descent** estimates the gradient from a small random batch of examples at each step, instead of the whole dataset. Each step is noisier but far cheaper.
+
+<KeyIdea>
+The gradient holds one slope per knob. Stepping against it lowers the loss by adjusting *every knob at once*.
+</KeyIdea>
+
+<Quiz
+  question="A model has 1,000 parameters. How many numbers are in its gradient?"
+  options={["1", "2", "1,000", "1,000,000"]}
+  answer={2}
+  feedback={[
+    "One number would be the loss itself. The gradient has a slope for every knob.",
+    "Two was the case for our line, because it had two knobs.",
+    null,
+    "That would be one number per pair of knobs, like the Hessian. The gradient has one per knob.",
+  ]}
+  explain="One partial derivative per parameter: 1,000 slopes. Each tells that knob which way to move."
+/>
+
+<DeepDive title="Steepest ascent, conditioning and momentum">
+
+**Why the gradient points uphill.** The rate of change of $L$ in a unit direction $u$ is $\nabla L \cdot u$. By Cauchy–Schwarz this is largest when $u$ points along $\nabla L$, so the gradient is the direction of steepest ascent, and it's perpendicular to the contour through that point.
+
+**Conditioning.** Near a minimum the loss is roughly quadratic with Hessian $H$. With the best fixed learning rate, gradient descent shrinks the error by a factor of about $(\kappa - 1)/(\kappa + 1)$ per step, where $\kappa = \lambda_{\max}/\lambda_{\min}$ is the condition number of $H$. For our raw sizes $\kappa \approx 36$, a factor of about 0.95 per step. Standardising makes $H = 2I$, so $\kappa = 1$ and the factor is 0.
+
+**Momentum** (Polyak, 1964) keeps a running average of past steps, $v \leftarrow \beta v + \nabla L$, $\theta \leftarrow \theta - \eta v$. The back-and-forth parts of the zig-zag cancel out in the average while the consistent push along the valley builds up. You can try it in the project's stretch goals.
+
+</DeepDive>
+
+---
+
+## The *recap*
+
+<Recap>
+
+- A **partial derivative** is the slope for one knob, with the others held still.
+- The **gradient** collects them: one slope per knob. It points straight uphill.
+- Gradient descent steps every knob against its own slope at once.
+- Long, thin valleys make the path zig-zag. **Standardising** the inputs rounds the valley out.
+- The same recipe trains models with billions of parameters.
+
+</Recap>
+
+Next, the project: build all of this from scratch and teach a line to fit itself.

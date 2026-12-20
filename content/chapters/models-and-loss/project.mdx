@@ -1,0 +1,260 @@
+## Project: The price *predictor*
+
+<Brief
+  goal="Predict flat prices with a straight line, chosen by searching for the lowest MSE."
+  time="20 min"
+  skills={["NumPy arrays", "Linear models", "Mean squared error", "Grid search", "Least squares"]}
+>
+
+The estate agent from this chapter wants a quick way to price new listings. You have the twelve flats you've been working with. Build the model, score it with MSE, let the computer search for the best line, then check it against the exact answer.
+
+</Brief>
+
+The code cells in this project share memory, like a notebook. Run them in order. Your code is saved on this device, so you can leave and come back.
+
+```python setup
+import numpy as np
+import matplotlib.pyplot as plt
+
+sizes = np.array([30, 42, 48, 54, 62, 69, 77, 86, 91, 103, 105, 115])
+prices = np.array([156, 182, 182, 184, 199, 234, 271, 268, 320, 362, 355, 402])
+```
+
+---
+
+<Milestone n={1} title="Meet the data" />
+
+`sizes` holds the twelve sizes in m². `prices` holds the matching prices in thousands of pounds. They're NumPy arrays, so you can do maths on all twelve at once.
+
+```python run title="Look at the listings"
+print(len(sizes), "flats")
+for s, p in zip(sizes[:4], prices[:4]):
+    print(f"{s:>3} m²  →  £{p}k")
+
+plt.scatter(sizes, prices)
+plt.xlabel("size (m²)")
+plt.ylabel("price (£k)")
+plt.title("Twelve flats")
+plt.show()
+```
+
+---
+
+<Milestone n={2} title="The model" />
+
+The model is the straight line from this chapter. Write it so it works for a single size and for a whole array of sizes.
+
+```python exercise title="predict(x, w, b)" hint="One line: return w * x + b. NumPy applies it to every element of an array automatically."
+def predict(x, w, b):
+    # return the predicted price for size x (a number or an array)
+    ...
+```
+
+```python tests
+assert predict(60, 3, 40) == 220, "predict(60, 3, 40) should be 3 × 60 + 40 = 220"
+assert predict(0, 2.5, 30) == 30, "a size of 0 should give back b"
+assert np.allclose(predict(sizes, 3, 40), 3 * sizes + 40), "predict should work on the whole sizes array at once"
+```
+
+```python solution
+def predict(x, w, b):
+    return w * x + b
+```
+
+---
+
+<Milestone n={3} title="The loss" />
+
+Now the score. Mean squared error: subtract, square, average.
+
+```python exercise title="mse(y, y_hat)" hint="np.mean((y - y_hat) ** 2)"
+def mse(y, y_hat):
+    # y: real prices, y_hat: predicted prices
+    ...
+```
+
+```python tests
+assert mse(np.array([1, 2]), np.array([1, 4])) == 2.0, "mse([1, 2], [1, 4]) should be 2.0: misses 0 and 2, squares 0 and 4, average 2"
+assert mse(prices, prices) == 0, "a perfect prediction should have an MSE of 0"
+assert abs(mse(prices, predict(sizes, 3, 40)) - 297.083) < 0.01, "the line w = 3, b = 40 should score about 297.08"
+```
+
+```python solution
+def mse(y, y_hat):
+    return np.mean((y - y_hat) ** 2)
+```
+
+---
+
+<Milestone n={4} title="Search for the best line" />
+
+You don't know the best w and b, but you can try lots of them and keep the winner. This is called **grid search**: lay out a grid of candidate values for each knob and check every combination.
+
+```python exercise title="grid_search(ws, bs)" hint="Start with best = None. Loop over every w in ws and every b in bs, compute loss = mse(prices, predict(sizes, w, b)), and keep (loss, w, b) whenever it beats the best so far."
+ws = np.linspace(0, 6, 61)       # 0.0, 0.1, 0.2, ..., 6.0
+bs = np.linspace(-50, 150, 101)  # -50, -48, -46, ..., 150
+
+def grid_search(ws, bs):
+    # try every (w, b) pair and return (best_loss, best_w, best_b)
+    ...
+```
+
+```python tests
+_loss, _w, _b = grid_search(ws, bs)
+assert abs(_w - 3.0) < 1e-9 and abs(_b - 40) < 1e-9, f"the best point on this grid should be w = 3.0, b = 40, but got w = {_w}, b = {_b}"
+assert abs(_loss - 297.083) < 0.01, f"the best loss on this grid should be about 297.08, got {_loss:.2f}"
+assert grid_search(np.array([1.0]), np.array([0.0]))[1:] == (1.0, 0.0), "with only one candidate, grid_search should return that candidate"
+```
+
+```python solution
+ws = np.linspace(0, 6, 61)
+bs = np.linspace(-50, 150, 101)
+
+def grid_search(ws, bs):
+    best = None
+    for w in ws:
+        for b in bs:
+            loss = mse(prices, predict(sizes, w, b))
+            if best is None or loss < best[0]:
+                best = (loss, w, b)
+    return best
+```
+
+```python run title="Run the search"
+loss, w, b = grid_search(ws, bs)
+print(f"tried {len(ws) * len(bs)} lines")
+print(f"best: w = {w:.1f}, b = {b:.0f}, MSE = {loss:.1f}, RMSE = £{np.sqrt(loss):.1f}k")
+```
+
+Over six thousand lines, checked in a blink. The winner is w = 3.0, b = 40: each extra m² adds £3k, on top of a starting price of £40k.
+
+---
+
+<Milestone n={5} title="Price the new listings" />
+
+First, look at the line the search found:
+
+```python run title="The best line on the data"
+xs = np.array([20, 125])
+plt.scatter(sizes, prices, label="flats")
+plt.plot(xs, predict(xs, w, b), color="C2", linewidth=2.5, label=f"price = {w:.1f} × size + {b:.0f}")
+plt.xlabel("size (m²)")
+plt.ylabel("price (£k)")
+plt.legend()
+plt.show()
+```
+
+Three new flats come on the market: 50 m², 80 m² and 140 m². Price them with your model.
+
+```python exercise title="Price three new flats" hint="Call predict with new_sizes and the w and b that your search found."
+new_sizes = np.array([50, 80, 140])
+
+new_prices = ...  # the model's prices for the three new flats
+print(new_prices)
+```
+
+```python tests
+assert np.allclose(new_prices, [190, 280, 460]), f"with w = 3 and b = 40 you should get [190, 280, 460], got {new_prices}"
+```
+
+```python solution
+new_sizes = np.array([50, 80, 140])
+
+new_prices = predict(new_sizes, w, b)
+print(new_prices)
+```
+
+<Quiz
+  question="Which of the three predictions should the agent trust least?"
+  options={["The 50 m² flat", "The 80 m² flat", "The 140 m² flat", "They're all equally reliable"]}
+  answer={2}
+  feedback={[
+    "There are flats on both sides of 50 m² in the data, so the line is well supported there.",
+    "80 m² sits in the middle of the data, where the line is best supported.",
+    null,
+    "The line was only fitted on flats from 30 to 115 m². Outside that range, nothing checks it.",
+  ]}
+  explain="The biggest flat in the data is 115 m². At 140 m² the model is guessing beyond anything it has seen, called extrapolation. Prices for very large flats may not follow the same line at all."
+/>
+
+---
+
+<Milestone n={6} title="Check against the exact answer" />
+
+For a straight line and MSE, the best w and b have a formula. With $\bar{x}$ the average size and $\bar{y}$ the average price:
+
+$$
+w = \frac{\sum_i (x_i - \bar{x})(y_i - \bar{y})}{\sum_i (x_i - \bar{x})^2}, \qquad b = \bar{y} - w\,\bar{x}
+$$
+
+In words: the slope measures how much size and price move together, relative to how much size moves on its own. Then b makes the line pass through the average flat.
+
+```python exercise title="exact_line(x, y)" hint="x_bar = x.mean(), y_bar = y.mean(). w = np.sum((x - x_bar) * (y - y_bar)) / np.sum((x - x_bar) ** 2). Then b = y_bar - w * x_bar."
+def exact_line(x, y):
+    # return (w, b) for the line with the lowest possible MSE
+    ...
+```
+
+```python tests
+_we, _be = exact_line(sizes, prices)
+_wp, _bp = np.polyfit(sizes, prices, 1)
+assert abs(_we - _wp) < 1e-9 and abs(_be - _bp) < 1e-9, f"expected w = {_wp:.4f}, b = {_bp:.4f} (what np.polyfit finds), got w = {_we:.4f}, b = {_be:.4f}"
+assert np.allclose(exact_line(np.array([0, 1, 2]), np.array([1, 3, 5])), (2, 1)), "points on y = 2x + 1 should give w = 2, b = 1"
+```
+
+```python solution
+def exact_line(x, y):
+    x_bar, y_bar = x.mean(), y.mean()
+    w = np.sum((x - x_bar) * (y - y_bar)) / np.sum((x - x_bar) ** 2)
+    return w, y_bar - w * x_bar
+```
+
+```python run title="Search vs. formula"
+w_exact, b_exact = exact_line(sizes, prices)
+print(f"grid search: w = {w:.3f}, b = {b:.2f}, MSE = {loss:.2f}")
+print(f"formula:     w = {w_exact:.3f}, b = {b_exact:.2f}, MSE = {mse(prices, predict(sizes, w_exact, b_exact)):.2f}")
+print("np.polyfit: ", np.polyfit(sizes, prices, 1))
+```
+
+The grid search landed within 0.3% of the lowest possible MSE. The formula hits it exactly, and NumPy's `np.polyfit` agrees.
+
+<DeepDive title="Where the formula comes from, and why we can't always use one">
+
+Write the loss as $L(w, b) = \frac{1}{n}\sum_i (w x_i + b - y_i)^2$. At the minimum, both partial derivatives are zero:
+
+$$
+\frac{\partial L}{\partial b} = \frac{2}{n}\sum_i (w x_i + b - y_i) = 0, \qquad
+\frac{\partial L}{\partial w} = \frac{2}{n}\sum_i (w x_i + b - y_i)\,x_i = 0
+$$
+
+The first gives $b = \bar{y} - w\bar{x}$. Substituting into the second gives the slope formula. In matrix form, with a column of ones added to the inputs, these are the **normal equations** $X^\top X \theta = X^\top y$, solved by `np.linalg.lstsq`.
+
+So why not always use a formula? Because almost every other model doesn't have one. Change the loss to MAE, squash the output through a sigmoid, or stack the model into a neural network, and the equations stop having a neat solution. Grid search doesn't scale either: 100 values per knob is 10,000 tries for 2 knobs and $100^{10}$ for 10. The next chapter gives the method that works for all of them.
+
+</DeepDive>
+
+---
+
+## You built a *price predictor*
+
+From two arrays of numbers, you built a model, scored it, searched for the best version of it, and checked the answer against the exact one.
+
+<Recap>
+
+- `predict` is the model: a line with two knobs.
+- `mse` is the loss: one number for how wrong a setting is.
+- `grid_search` tries every setting on a grid and keeps the lowest loss.
+- For lines and MSE, `exact_line` gets the true best answer directly.
+- Predictions outside the range of the data are extrapolation. Trust them less.
+
+</Recap>
+
+<Stretch>
+
+- **Zoom in.** Run a second, finer grid search in a small window around w = 3, b = 40. How close can you get to the formula's MSE?
+- **Swap the loss.** Make a version of `grid_search` that uses MAE instead of MSE. Does it pick a different line?
+- **Add a knob.** Suppose each flat also had a floor number. With 61 values for each of three knobs, how many lines would grid search try? How long would that take at the speed you saw here?
+
+</Stretch>
+
+Next chapter: instead of trying every setting, you'll teach the line to walk downhill to the best one by itself.
