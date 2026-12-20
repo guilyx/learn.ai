@@ -1,0 +1,252 @@
+## Attention is one *part*
+
+A **transformer** is a stack of identical **blocks**. Each block does two things, one after the other:
+
+1. **Attention**: tokens look at each other and gather context.
+2. **Feed-forward**: each token processes what it gathered, on its own.
+
+Around those two parts sit a few tricks that make it trainable: positions, residual connections and layer norm. Tap each part of the diagram to see what it does. Then slide the number of blocks.
+
+<TransformerBlockDiagram />
+
+Notice the shape: three lanes, one per token. Attention boxes are linked across lanes; feed-forward boxes aren't. Attention is the only place where tokens share information.
+
+```python setup
+import numpy as np
+```
+
+---
+
+## Where am I? *Positions*
+
+Attention has a blind spot: it doesn't know word order. Each token scores every other token by comparing vectors, and nothing in that comparison says which word came first. Shuffle the sentence and every token gets exactly the same result as before, just in a different place.
+
+```python run title="Attention can't see order"
+rng = np.random.default_rng(1)
+emb = {w: rng.normal(size=4) for w in ["dog", "bites", "man"]}
+
+def self_attention(X):
+    s = X @ X.T / np.sqrt(X.shape[1])
+    w = np.exp(s - s.max(axis=1, keepdims=True))
+    w /= w.sum(axis=1, keepdims=True)
+    return w @ X
+
+a = self_attention(np.array([emb[w] for w in ["dog", "bites", "man"]]))
+b = self_attention(np.array([emb[w] for w in ["man", "bites", "dog"]]))
+print("'dog' in 'dog bites man':", np.round(a[0], 3))
+print("'dog' in 'man bites dog':", np.round(b[2], 3))
+```
+
+Identical. To attention alone, "dog bites man" and "man bites dog" are the same bag of words. The fix: before the first block, add a **position vector** to each token's embedding, a different one for each slot. Now "dog in slot 1" and "dog in slot 3" are different vectors.
+
+The original transformer used waves: each position gets a pattern of sines and cosines at different speeds, like the hands of many clocks.
+
+```python run autorun title="Sinusoidal position vectors"
+import matplotlib.pyplot as plt
+
+def positions(n, d):
+    pos = np.arange(n)[:, None]
+    i = np.arange(d // 2)[None, :]
+    angle = pos / 10000 ** (2 * i / d)
+    P = np.zeros((n, d))
+    P[:, 0::2] = np.sin(angle)
+    P[:, 1::2] = np.cos(angle)
+    return P
+
+P = positions(50, 64)
+fig, ax = plt.subplots(figsize=(6.4, 3.6))
+ax.imshow(P, cmap="PuOr", aspect="auto", vmin=-1, vmax=1)
+ax.set_xlabel("dimension (fast waves on the left, slow on the right)")
+ax.set_ylabel("position in the text")
+ax.grid(False)
+plt.show()
+```
+
+Each row is one position's vector. No two rows are the same, and nearby positions have similar rows.
+
+<Quiz
+  question="A transformer is built without any position information. Which pair of inputs would it find impossible to tell apart?"
+  options={[
+    "`the cat sat` and `the dog sat`",
+    "`dog bites man` and `man bites dog`",
+    "`it was big` and `it was small`",
+    "`hello` and `hello hello`",
+  ]}
+  answer={1}
+  feedback={[
+    "Different words have different embeddings, so these look different even without positions.",
+    null,
+    "`big` and `small` are different tokens, so their vectors differ.",
+    "One has one token and the other has two. Different number of tokens, different input.",
+  ]}
+  explain="Same tokens, different order. Without position vectors, attention sees the same set of vectors either way."
+/>
+
+<DeepDive title="Learned, sinusoidal and rotary positions">
+The 2017 transformer used fixed sinusoids: $P_{p,2i} = \sin(p/10000^{2i/d})$ and $P_{p,2i+1} = \cos(p/10000^{2i/d})$. A useful property: the vector for position $p + k$ is a fixed rotation of the one for $p$, so relative offsets are easy to read off. GPT-2 instead learned a table of 1,024 position vectors, which also caps how long its input can be. Most recent models use **rotary position embeddings** (RoPE, Su et al., 2021): rather than adding a vector, they rotate each query and key by an angle that depends on its position, so the score $q \cdot k$ depends directly on how far apart the two tokens are.
+</DeepDive>
+
+---
+
+## Many heads, many *questions*
+
+One set of queries and keys can only ask one kind of question. So a block runs several attention operations side by side, called **heads**. Each head has its own $W_Q$, $W_K$ and $W_V$ and learns its own job. Here are three heads on the same sentence, each with a different pattern.
+
+<AttentionHeads />
+
+Each head's output is a vector per token. The heads' outputs are joined end to end and passed through one more matrix, $W_O$, which mixes them back into the residual stream.
+
+<UnderTheHood title="Splitting the width between heads">
+Heads don't make the model wider. With $d_\text{model} = 768$ and 12 heads, each head works with queries, keys and values of length $768 / 12 = 64$. The 12 outputs of length 64 are concatenated back into 768 numbers, then multiplied by $W_O$ (768 × 768). So multi-head attention costs about the same as one big head, but can attend to 12 different things at once.
+
+$$
+\text{MultiHead}(X) = \text{concat}(\text{head}_1, \dots, \text{head}_h)\, W_O, \quad \text{head}_i = \text{Attention}(XW_Q^{(i)}, XW_K^{(i)}, XW_V^{(i)})
+$$
+</UnderTheHood>
+
+<DeepDive title="What heads learn in practice">
+Researchers who look inside trained models find recognisable head types: **previous-token heads**; **induction heads**, which spot "A B … A" and predict "B" (Olsson et al., 2022); heads that track syntax, such as a verb attending to its subject. Many heads put most of their weight on the first token when they have nothing better to do, a pattern called an **attention sink** (Xiao et al., 2023). Plenty of heads also turn out to be redundant: Michel et al. (2019) removed many heads from trained models with little loss in accuracy.
+</DeepDive>
+
+---
+
+## The residual *highway*
+
+Look again at the diagram: each part doesn't replace a token's vector. It reads from the lane and **adds** its result back:
+
+$$
+x \leftarrow x + \text{Attention}(x), \qquad x \leftarrow x + \text{FeedForward}(x)
+$$
+
+These are **residual connections**. Each part only has to learn a small correction, and a token's original information flows straight up the lane. In training they matter even more: the gradient (chapter 6) flows straight back down the highway too, so even the bottom block of a deep stack keeps learning.
+
+Before each part, **layer norm** rescales each token's vector so its numbers have an average of 0 and a spread of 1. Without it, the numbers drift bigger or smaller as they pass through dozens of blocks.
+
+```python exercise title="layer_norm(x)" hint="mean = x.mean(axis=-1, keepdims=True) and var = x.var(axis=-1, keepdims=True). Return (x - mean) / np.sqrt(var + eps)."
+def layer_norm(x, eps=1e-5):
+    # x has shape (n_tokens, d): one row per token.
+    # rescale every row to mean 0 and standard deviation 1.
+    # eps is a tiny number that stops a division by zero.
+    ...
+
+x = np.array([[1.0, 2.0, 3.0, 4.0], [10.0, 0.0, 10.0, 0.0]])
+print(np.round(layer_norm(x), 3))
+```
+
+```python tests
+_x = np.random.default_rng(0).normal(3, 5, size=(6, 8))
+_y = layer_norm(_x)
+assert _y.shape == (6, 8), f"output should keep the shape (6, 8), got {_y.shape}"
+assert np.allclose(_y.mean(axis=1), 0, atol=1e-6), "every row should have mean 0. Did you normalise each row (axis=-1), not the whole array?"
+assert np.allclose(_y.std(axis=1), 1, atol=1e-3), "every row should have standard deviation 1"
+assert np.allclose(layer_norm(10 * _x + 7), _y, atol=1e-4), "scaling or shifting a row shouldn't change the result"
+```
+
+```python solution
+def layer_norm(x, eps=1e-5):
+    mean = x.mean(axis=-1, keepdims=True)
+    var = x.var(axis=-1, keepdims=True)
+    return (x - mean) / np.sqrt(var + eps)
+
+x = np.array([[1.0, 2.0, 3.0, 4.0], [10.0, 0.0, 10.0, 0.0]])
+print(np.round(layer_norm(x), 3))
+```
+
+<UnderTheHood title="Add & norm, before and after">
+Real layer norm also has a learned scale $\gamma$ and shift $\beta$ for each dimension: $\text{LN}(x) = \gamma \odot \frac{x - \mu}{\sqrt{\sigma^2 + \epsilon}} + \beta$. The 2017 transformer normalised **after** each add, $\text{LN}(x + f(x))$, which the paper calls "Add & Norm". GPT-2 moved the norm to the **input** of each part, $x + f(\text{LN}(x))$, plus one final norm at the top. This "pre-norm" layout keeps the highway itself untouched and trains more reliably in deep stacks, and most large language models use it. The diagram on the first step shows pre-norm.
+</UnderTheHood>
+
+---
+
+## Feed-forward: each token *thinks alone*
+
+After attention has gathered context, the **feed-forward network** processes it. It's the small neural network from chapter 5, applied to every token separately with the same weights: widen the vector to 4× its size, apply a bend (GELU, a smooth cousin of ReLU), and shrink it back.
+
+Attention moves information **between** tokens. The feed-forward network works on what each token now holds. Research suggests much of a model's stored knowledge lives in these layers.
+
+<Predict
+  question="In a GPT-2 block, roughly what share of the weights belong to the feed-forward network (rather than attention)?"
+  min={0}
+  max={100}
+  step={1}
+  unit="%"
+  answer={67}
+  tolerance={8}
+  explain="Attention has four d × d matrices (W_Q, W_K, W_V, W_O): 4d². The feed-forward network has d × 4d and 4d × d: 8d². So it holds about 8/12 ≈ two thirds."
+/>
+
+```python run title="Counting GPT-2 small's parameters"
+def block_params(d):
+    attention = 4 * d * d + 4 * d          # W_Q, W_K, W_V, W_O, each with a bias
+    feed_forward = 2 * (4 * d * d) + 5 * d # d -> 4d -> d, with biases
+    norms = 2 * 2 * d                      # two layer norms, each a scale and a shift
+    return attention + feed_forward + norms
+
+d, blocks, vocab, context = 768, 12, 50257, 1024
+per_block = block_params(d)
+total = blocks * per_block + vocab * d + context * d + 2 * d   # + token and position tables, final norm
+print(f"one block:         {per_block:>12,}")
+print(f"feed-forward share: {(8 * d * d + 5 * d) / per_block:.0%}")
+print(f"GPT-2 small total: {total:>12,}")
+```
+
+124,439,808, which matches the 124M usually quoted for GPT-2 small.
+
+---
+
+## No peeking: the causal *mask*
+
+Models that write text, like GPT, are trained to predict the next token at every position at once. That only works if each position can't see the tokens after it, or it would copy the answer.
+
+So in these **decoder** models, attention uses a **causal mask**: before softmax, every score for a later token is set to $-\infty$. Since $e^{-\infty} = 0$, those weights become exactly 0. Each token can attend only to itself and earlier tokens. Switch the mask on and watch the top-right triangle disappear.
+
+<AttentionHeads initialHead="who" initialCausal={true} />
+
+```python run title="Masking the future"
+scores = np.array([[2., 1, 0, 3], [1, 2, 1, 0], [0, 1, 2, 1], [3, 0, 1, 2]])
+n = len(scores)
+future = np.triu(np.ones((n, n), dtype=bool), k=1)   # True above the diagonal
+masked = np.where(future, -np.inf, scores)
+weights = np.exp(masked - masked.max(axis=1, keepdims=True))
+weights /= weights.sum(axis=1, keepdims=True)
+print(np.round(weights, 2))
+```
+
+The first token can only look at itself, so it gives itself 100%. Every row still adds up to 1.
+
+<Quiz
+  question="A GPT-style model is reading `the cat sat on`. Which tokens can `cat` attend to?"
+  options={["`the` and `cat`", "only `cat`", "all four tokens", "`sat` and `on`"]}
+  answer={0}
+  feedback={[
+    null,
+    "It can see itself, but also everything before it.",
+    "That's an encoder like BERT. A decoder masks out `sat` and `on`, which come later.",
+    "Those are exactly the tokens it's not allowed to see: they're in its future.",
+  ]}
+  explain="With a causal mask, each token sees itself and everything before it. Encoder models like BERT skip the mask so every token sees the whole sentence, which is great for understanding text but can't be used to write it word by word."
+/>
+
+---
+
+## Stacked *high*
+
+That's the whole block. A model is many of them in a row: GPT-2 small has 12, GPT-3 has 96, each with its own weights. Lower blocks tend to handle local patterns like word pieces and grammar; higher blocks build more abstract features. Each block refines the vectors on the highway a little more, and the top of the stack turns each one into a prediction.
+
+One cost grows quickly. Every head in every block scores every pair of tokens: 1,000 tokens means a million scores; 100,000 tokens means ten billion, per head, per block. That's why long context windows are expensive, and why there's so much research into faster attention.
+
+<DeepDive title="Living with n²">
+Generating text one token at a time would redo the same work at every step, so models keep a **KV cache**: the keys and values of earlier tokens are stored, and each new token only computes its own query, key and value. **FlashAttention** (Dao et al., 2022) computes exact attention in tiles that fit in fast on-chip memory, without ever writing the full $n \times n$ matrix out, which made long contexts much cheaper. Other approaches change the maths: sparse patterns (each token sees a window plus a few global tokens), linear-attention approximations, and state-space models that bring back a recurrent memory without the old RNN bottlenecks.
+</DeepDive>
+
+<Recap>
+
+- A transformer is a stack of identical **blocks**: attention, then a **feed-forward network**, each with a layer norm and a **residual** add.
+- **Position vectors** are added to embeddings because attention alone ignores order.
+- **Multi-head** attention runs several smaller attentions side by side, each free to look for something different.
+- Decoder models use a **causal mask** so each token sees only the past.
+- Attention compares every pair of tokens, so its cost grows with the square of the text length.
+
+</Recap>
+
+Next: the project. You'll build attention, masking and multiple heads from scratch in NumPy.

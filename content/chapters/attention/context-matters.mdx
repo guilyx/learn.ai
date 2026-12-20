@@ -1,0 +1,197 @@
+## One word, two *meanings*
+
+Read these two sentences:
+
+- "We sat on the **bank** of the river."
+- "She put her cash in the **bank**."
+
+You read "bank" differently each time without even noticing. A model built from last chapter's parts can't. "Bank" is the same token, so it gets the same id, and the embedding table hands back the same row of numbers in both sentences.
+
+Plenty of words have this problem: "bat", "light", "play", "match". Pronouns are worse. "It" means nothing until you know what it points back to.
+
+<Quiz
+  question="Straight after the embedding lookup, how do the vectors for `bank` in those two sentences compare?"
+  options={[
+    "They're identical",
+    "They're close but slightly different",
+    "They point in opposite directions",
+    "The river one is shorter",
+  ]}
+  answer={0}
+  feedback={[
+    null,
+    "An embedding lookup only sees the token id, and both ids are the same. Nothing about the sentence has been used yet.",
+    "That would need the lookup to know about the sentence. It doesn't: it only sees the id.",
+    "Length doesn't change either. The lookup returns exactly the same row both times.",
+  ]}
+  explain="An embedding table is a lookup by id, so the same token always gets the same vector. Context has to be added by a later step. That step is **attention**."
+/>
+
+---
+
+## Let the word *look around*
+
+Here's the fix. Let "bank" look at every word in its sentence, decide how relevant each one is, and pull in some of their meaning.
+
+Each relevance is a **weight**, a percentage. The thicker the line, the more "bank" is paying attention to that word. Switch between the sentences and watch "bank" move on the map.
+
+<BankContext />
+
+Things to try:
+
+- In **River**, "bank" puts about two thirds of its attention on "river" and drifts into the nature corner.
+- In **Money**, the same word drifts towards finance.
+- In **Unclear**, nothing in "they walked to the bank" says which bank. The weights spread out and "bank" stays in the middle. A model can't know either.
+- Drag **Context mixed in** to 0% and back to see "bank" before and after.
+
+<KeyIdea>
+**Attention** lets each word gather information from the other words around it, so *the same word can mean different things* in different sentences.
+</KeyIdea>
+
+---
+
+## A weighted *average*
+
+The new "bank" is a **weighted average** of the words it looked at: multiply each word's vector by its weight, then add them all up. Weights are never negative and always add up to 100%, so the result lands somewhere among the words, closest to the ones with the biggest weights.
+
+<Predict
+  question="On a number line, `bank` sits at 0 and `money` sits at 8. Bank gives 75% of its attention to money and 25% to itself. Where does it land?"
+  min={0}
+  max={8}
+  step={0.1}
+  answer={6}
+  tolerance={0.5}
+  explain="0.25 × 0 + 0.75 × 8 = 6. Three quarters of the way towards money."
+/>
+
+The visual uses these exact numbers. The relevance scores are turned into weights by a function called **softmax**, which you'll meet properly in the next lesson.
+
+```python setup
+import numpy as np
+
+def softmax(scores):
+    e = np.exp(np.asarray(scores, dtype=float) - np.max(scores))
+    return e / e.sum()
+
+# where each word sits on the meaning map (x, y)
+position = {
+    "bank": (0.50, 0.64), "river": (0.12, 0.80), "cash": (0.86, 0.80),
+    "we": (0.30, 0.30), "sat": (0.40, 0.40), "on": (0.47, 0.24),
+    "the": (0.56, 0.33), "of": (0.64, 0.22), "she": (0.33, 0.19),
+    "put": (0.62, 0.42), "her": (0.72, 0.30), "in": (0.42, 0.12),
+}
+```
+
+```python run title="Bank's attention in the river sentence"
+words = ["we", "sat", "on", "the", "bank", "of", "the", "river"]
+scores = [0, 0.6, 0.3, 0, 1.6, 0.3, 0, 3.2]   # how relevant each word is to "bank"
+weights = softmax(scores)
+for w, p in zip(words, weights):
+    print(f"{w:>6}  {p:4.0%}")
+print("total:", round(weights.sum(), 6))
+```
+
+Now write the mixing step yourself.
+
+```python exercise title="mix(vectors, weights)" hint="Turn both into NumPy arrays. weights @ vectors multiplies each row by its weight and adds them up. Or loop: total += w * np.asarray(v)."
+def mix(vectors, weights):
+    # vectors: n vectors, e.g. [(0.3, 0.3), (0.4, 0.4), ...]
+    # weights: n numbers that add up to 1
+    # return the weighted average as a NumPy array:
+    #   weights[0] * vectors[0] + weights[1] * vectors[1] + ...
+    ...
+
+new_bank = mix([position[w] for w in words], weights)
+print("bank on its own:", position["bank"])
+print("bank in context:", np.round(new_bank, 2))
+```
+
+```python tests
+assert np.allclose(mix([(0, 0), (8, 0)], [0.25, 0.75]), [6, 0]), "0.25 × (0,0) + 0.75 × (8,0) should be (6, 0)"
+assert np.allclose(mix([(1, 2)], [1.0]), [1, 2]), "one vector with weight 1 should come back unchanged"
+assert np.allclose(mix([(1, 0, 0), (0, 1, 0), (0, 0, 1)], [0.2, 0.3, 0.5]), [0.2, 0.3, 0.5]), "it should work for any vector length"
+_b = mix([position[w] for w in words], weights)
+assert _b[0] < 0.3, f"in the river sentence, bank should move left towards 'river' (x below 0.3), got x = {_b[0]:.2f}"
+```
+
+```python solution
+def mix(vectors, weights):
+    return np.asarray(weights, dtype=float) @ np.asarray(vectors, dtype=float)
+
+new_bank = mix([position[w] for w in words], weights)
+print("bank on its own:", position["bank"])
+print("bank in context:", np.round(new_bank, 2))
+```
+
+<UnderTheHood title="What's really averaged">
+In a real model the words don't pass on their raw embeddings. Each word first makes a separate vector to share, called its **value**, and the relevance scores come from two more vectors, its **query** and **key**. The averaged result is then **added** to the word's original vector rather than replacing it. That's the next two lessons. The core move, a weighted average with weights that sum to 1, is exactly what you just wrote.
+</UnderTheHood>
+
+---
+
+## Every word does *this*
+
+"Bank" isn't special. In attention, **every** word looks at every other word at the same time, and every word's vector gets updated with its context.
+
+That's how a model can work out what a pronoun means:
+
+- "The animal didn't cross the street because **it** was too tired." Here "it" should attend to "animal".
+- "The animal didn't cross the street because **it** was too wide." Now "it" should attend to "street".
+
+One word changed at the end, and what "it" should look at flipped. The weights aren't fixed per word: they depend on the whole sentence.
+
+<Quiz
+  question="`The trophy didn't fit in the suitcase because it was too big.` Which word should `it` attend to most?"
+  options={["trophy", "suitcase", "fit", "big"]}
+  answer={0}
+  feedback={[
+    null,
+    "Try swapping: if the suitcase were too big, the trophy would fit. Change 'big' to 'small' and then it is the suitcase.",
+    "'fit' is the action, not the thing 'it' stands for.",
+    "'big' describes it, but 'it' needs to know what thing it stands for.",
+  ]}
+  explain="Only a too-big trophy explains not fitting. Sentences like this, where one word flips the answer, are a classic test of whether a model really uses context."
+/>
+
+<Analogy title="Walking into a conversation">
+Walk into a room and hear someone say "the bank was steep". You glance at who's talking (hikers, muddy boots) and the meaning snaps into place. Each word in a sentence does the same: it checks the other words for clues and updates what it means.
+</Analogy>
+
+---
+
+## Why not read in *order*?
+
+Before attention, language models read like a person with a tiny notepad. A **recurrent neural network** (RNN) reads one word at a time and keeps a single memory vector, rewriting it after each word. To connect "it" to "animal" eight words earlier, the information has to survive eight rewrites. Over long passages it fades.
+
+Attention takes a shortcut: every word reaches every other word directly, in one step, however far apart they are. And because no word waits for the one before it, all the words can be processed at once, which suits the parallel hardware models train on.
+
+<UnderTheHood title="The recurrent update">
+An RNN updates its memory $h$ with each new word $x_t$:
+
+$$
+h_t = \tanh(W h_{t-1} + U x_t)
+$$
+
+Information from word 1 reaches word 100 only through 99 multiplications by $W$, which tends to shrink it (or blow it up) along the way. Variants like LSTMs added gates to protect the memory, and helped, but the sequential bottleneck stayed: step $t$ can't start until step $t-1$ has finished.
+</UnderTheHood>
+
+<DeepDive title="Where attention came from">
+Attention first appeared as an add-on to RNN translators (Bahdanau, Cho and Bengio, 2014): while writing each word of the translation, the decoder took a weighted average over all the encoder's states instead of relying on one final memory vector. Vaswani et al. (2017), "Attention Is All You Need", removed the recurrence entirely and built the model from attention alone: the **transformer**.
+
+Context-dependent vectors also replaced fixed word embeddings. ELMo (2018) and then BERT (2018) showed that giving "bank" a different vector in each sentence improved almost every language task. In a transformer the output vectors of the last layer are exactly these **contextual embeddings**.
+</DeepDive>
+
+---
+
+## Context, *gathered*
+
+<Recap>
+
+- An embedding lookup gives a word the same vector in every sentence, so it can't tell "river bank" from "money bank".
+- **Attention** lets each word look at the others, give each a **weight**, and take a **weighted average** of what it sees.
+- Weights are positive and add up to 1, and they depend on the whole sentence.
+- Every word does this at once, reaching any other word in one step.
+
+</Recap>
+
+Next: where those weights actually come from. Every word plays three roles: a query, a key and a value.

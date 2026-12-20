@@ -1,0 +1,385 @@
+## Project: *semantic* search
+
+<Brief
+  goal="Build a search engine that finds documents by meaning, even when they share no words with the query."
+  time="25 min"
+  skills={["NumPy", "Co-occurrence counts", "SVD", "Cosine similarity", "Ranking"]}
+>
+
+A help centre has ten articles. People search for "dog" and get nothing, because the article says "puppy". You'll fix that by learning word embeddings from a small pile of example sentences, then ranking articles by cosine similarity. No pretrained model, no internet: everything is learned from 46 sentences.
+
+</Brief>
+
+The code cells share memory, like a notebook. Run them in order.
+
+```python setup
+import numpy as np
+import re
+
+CORPUS = """
+the dog barked at the postman
+my dog loves a long walk in the park
+the puppy chased a ball across the park
+our puppy barked at the cat next door
+take the dog to the vet for a checkup
+the vet said the puppy is healthy
+a cat sleeps on the warm sofa all day
+the kitten chased a ball of wool
+my cat purrs when it sleeps on my lap
+the kitten sleeps next to the old cat
+feed the cat and the dog every morning
+every pet needs a vet, a bed and a walk
+cook the pasta in salted boiling water
+add tomato sauce to the pasta
+bake the bread in a hot oven
+the pizza came out of the oven with melted cheese
+grate some cheese over the pasta
+a simple recipe for tomato soup
+fresh bread and soup for dinner
+the chef cooks pizza and pasta for dinner
+the recipe needs flour to bake bread
+cook dinner in the kitchen
+heavy rain is expected tomorrow
+take an umbrella because of the rain
+a storm brings strong wind and rain
+the forecast says sunny and warm
+snow and cold wind this weekend
+dark clouds mean rain is coming
+the storm brought snow and ice
+warm sunny weather after the storm
+the forecast warns of wind and snow
+the team scored a goal in the last minute
+our team won the football match
+the player kicked the ball into the goal
+the coach praised the team after the match
+fans cheered in the stadium when the team scored
+the football player trained with the coach
+a great match with three goals
+my laptop battery dies too fast
+charge the phone battery overnight
+the laptop screen is cracked
+install the new app on your phone
+the computer needs a software update
+type on the keyboard of the laptop
+the phone app keeps crashing after the update
+a fast computer with a big screen
+""".strip().splitlines()
+
+# Topic of each sentence. Only used to colour a plot: the model never sees these.
+TOPICS = ["pets"] * 12 + ["food"] * 10 + ["weather"] * 9 + ["sport"] * 7 + ["tech"] * 8
+
+DOCS = [
+    "Training tips for a new puppy",
+    "Why does my kitten ignore me?",
+    "Easy tomato pasta for busy evenings",
+    "How to bake bread at home",
+    "Storm warning: heavy rain and strong wind",
+    "Packing for a cold and snowy holiday",
+    "Late goal wins the football match",
+    "How to choose a coach for your team",
+    "Laptop battery life explained",
+    "Fix an app that keeps crashing on your phone",
+]
+
+STOP = set("""a an the of to in on at for and or is are was my our your his her their it its
+this that be when all every after into out some over too because with as by from me
+does why how what can new next said says like mean needs keeps came brings brought""".split())
+
+def tokenize(text):
+    """Lower-case words, with common filler words removed."""
+    return [w for w in re.findall(r"[a-z]+", text.lower()) if w not in STOP]
+
+sentences = [tokenize(s) for s in CORPUS]
+vocab = sorted({w for s in sentences for w in s})
+index = {w: i for i, w in enumerate(vocab)}
+```
+
+---
+
+<Milestone n={1} title="Meet the data" />
+
+You have three things:
+
+- `CORPUS`: 46 short sentences about pets, food, weather, sport and tech. This is what the embeddings will learn from.
+- `DOCS`: the ten help articles to search.
+- `tokenize(text)`: lower-cases text and drops filler words like "the" and "of".
+
+```python run title="Look around"
+print(len(CORPUS), "sentences,", len(vocab), "different words")
+print()
+for s in CORPUS[:3]:
+    print(s, "  ->", tokenize(s))
+print()
+for d in DOCS[:3]:
+    print("doc:", d)
+```
+
+---
+
+<Milestone n={2} title="Keyword search" />
+
+Start with the obvious approach: score each document by how many of the query's words it contains.
+
+```python exercise title="keyword_search(query, k)" hint="Turn the query into a set with set(tokenize(query)). For each doc, the score is len(query_words & set(tokenize(doc))). Keep scores above 0, sort high to low, return the first k."
+def keyword_search(query, k=3):
+    # return up to k (score, doc) pairs, best first,
+    # where score = number of query words that appear in the doc.
+    # leave out docs with a score of 0.
+    ...
+
+print(keyword_search("heavy rain"))
+print(keyword_search("dog"))
+```
+
+```python tests
+assert keyword_search("heavy rain")[0] == (2, "Storm warning: heavy rain and strong wind"), "'heavy rain' should match the storm article with score 2"
+assert keyword_search("dog") == [], "no article contains the word 'dog', so the result should be empty"
+assert all(s > 0 for s, _ in keyword_search("pasta for the team", 10)), "leave out documents with a score of 0"
+assert len(keyword_search("the", 3)) == 0, "'the' is a filler word, so it shouldn't match anything"
+```
+
+```python solution
+def keyword_search(query, k=3):
+    q = set(tokenize(query))
+    scored = []
+    for doc in DOCS:
+        score = len(q & set(tokenize(doc)))
+        if score > 0:
+            scored.append((score, doc))
+    scored.sort(key=lambda pair: -pair[0])
+    return scored[:k]
+
+print(keyword_search("heavy rain"))
+print(keyword_search("dog"))
+```
+
+"dog" finds nothing, even though there's an article about puppies. Keyword search only matches spelling. Try "umbrella" or "computer" too.
+
+---
+
+<Milestone n={3} title="Count the company words keep" />
+
+From the last lesson: a word is known by the company it keeps. So count it. For every word in every sentence, look at the words up to `window` positions either side, and add 1 to the matching cell of a big table. Row = the word, column = the neighbour.
+
+```python exercise title="cooccurrence(sentences, window)" hint="M = np.zeros((len(vocab), len(vocab))). For each sentence s and each position i, loop j over range(max(0, i - window), min(len(s), i + window + 1)), skip j == i, and add 1 to M[index[s[i]], index[s[j]]]."
+def cooccurrence(sentences, window=3):
+    # return a len(vocab) x len(vocab) array where M[a, b] counts how often
+    # word b appears within `window` positions of word a in the same sentence
+    ...
+
+M = cooccurrence(sentences)
+print(M.shape)
+```
+
+```python tests
+_M = cooccurrence(sentences)
+assert _M.shape == (len(vocab), len(vocab)), f"expected shape {(len(vocab), len(vocab))}, got {_M.shape}"
+assert np.allclose(_M, _M.T), "the table should be symmetric: if b is near a, then a is near b"
+assert np.all(np.diag(_M) == 0), "don't count a word as its own neighbour"
+assert _M[index["tomato"], index["sauce"]] == 1, "'tomato' and 'sauce' are neighbours exactly once"
+assert _M.sum() == 528, f"expected 528 neighbour pairs in total, got {_M.sum():.0f}. Check the window edges"
+assert cooccurrence([["dog", "vet", "park", "ball"]], window=1)[index["dog"], index["park"]] == 0, "with window=1, words two apart don't count"
+```
+
+```python solution
+def cooccurrence(sentences, window=3):
+    M = np.zeros((len(vocab), len(vocab)))
+    for s in sentences:
+        for i, w in enumerate(s):
+            for j in range(max(0, i - window), min(len(s), i + window + 1)):
+                if j != i:
+                    M[index[w], index[s[j]]] += 1
+    return M
+
+M = cooccurrence(sentences)
+print(M.shape)
+```
+
+Each row is already a kind of embedding: 111 numbers describing a word's company. But it's long, mostly zeros, and "dog" and "puppy" only look alike if they share exact neighbours.
+
+---
+
+<Milestone n={4} title="Squeeze into embeddings" />
+
+A matrix factorisation called **singular value decomposition** (SVD) finds the few directions that explain most of the table. Keeping the 10 strongest turns each 111-number row into 10 numbers, and words with similar company end up pointing the same way, even if they never shared an exact neighbour. This is a classic method called latent semantic analysis.
+
+```python run title="10 numbers per word"
+U, S, Vt = np.linalg.svd(M)
+E = U[:, :10] * S[:10]          # one row of 10 numbers per word
+print(E.shape)
+print("dog:", np.round(E[index["dog"]], 2))
+```
+
+Now find a word's neighbours by cosine similarity.
+
+```python exercise title="most_similar(word, k)" hint="Write a cosine(a, b) helper first: a @ b / (np.linalg.norm(a) * np.linalg.norm(b)). Score every other word in vocab against E[index[word]], sort high to low, keep k."
+def cosine(a, b):
+    ...
+
+def most_similar(word, k=5):
+    # the k words whose rows of E have the highest cosine similarity
+    # with `word`'s row. Best first, not including `word` itself.
+    ...
+
+for w in ["umbrella", "pasta", "laptop", "kitten"]:
+    print(f"{w:>9}:", most_similar(w))
+```
+
+```python tests
+assert abs(cosine(np.array([1.0, 0]), np.array([1.0, 1])) - 0.7071) < 1e-3, "cosine((1,0), (1,1)) should be about 0.707"
+assert most_similar("umbrella", 1) == ["rain"], f"umbrella's nearest word should be 'rain', got {most_similar('umbrella', 1)}"
+assert "dog" not in most_similar("dog", 5), "don't include the word itself"
+assert len(most_similar("pasta", 7)) == 7, "return exactly k words"
+assert set(most_similar("pasta", 5)) & {"sauce", "cook", "chef", "grate"}, "pasta's neighbours should be cooking words"
+```
+
+```python solution
+def cosine(a, b):
+    return float(a @ b / (np.linalg.norm(a) * np.linalg.norm(b)))
+
+def most_similar(word, k=5):
+    v = E[index[word]]
+    scores = [(cosine(v, E[i]), w) for i, w in enumerate(vocab) if w != word]
+    scores.sort(reverse=True)
+    return [w for _, w in scores[:k]]
+
+for w in ["umbrella", "pasta", "laptop", "kitten"]:
+    print(f"{w:>9}:", most_similar(w))
+```
+
+With only 46 sentences the neighbours are rough, but they're from the right topic. Here's the whole vocabulary squashed onto a page. The colours are the sentence topics, which the method never saw:
+
+```python run autorun title="The learned map"
+import matplotlib.pyplot as plt
+from collections import Counter
+
+topic_of = {}
+for w in vocab:
+    seen = Counter(TOPICS[i] for i, s in enumerate(sentences) if w in s)
+    topic_of[w] = seen.most_common(1)[0][0]
+
+unit = E / np.linalg.norm(E, axis=1, keepdims=True)
+centred = unit - unit.mean(axis=0)
+_, _, axes = np.linalg.svd(centred, full_matrices=False)
+xy = centred @ axes[:2].T          # flatten 10 numbers to 2 for drawing
+
+fig, ax = plt.subplots(figsize=(6.4, 4.4))
+for topic in ["pets", "food", "weather", "sport", "tech"]:
+    m = np.array([topic_of[w] == topic for w in vocab])
+    ax.scatter(xy[m, 0], xy[m, 1], s=22, label=topic)
+for w in ["dog", "kitten", "pasta", "bread", "rain", "snow", "football", "laptop"]:
+    ax.annotate(w, xy[index[w]], fontsize=9, xytext=(4, 3), textcoords="offset points")
+ax.legend(loc="best")
+ax.set_title("111 words, each squeezed to 10 numbers, drawn in 2D")
+plt.show()
+```
+
+---
+
+<Milestone n={5} title="Embed a document" />
+
+A word has an embedding. A document needs one too. The simplest recipe works surprisingly well: average the embeddings of its words. Skip words that aren't in the vocabulary.
+
+```python exercise title="embed(text)" hint="rows = [E[index[w]] for w in tokenize(text) if w in index]. If rows is empty return np.zeros(E.shape[1]), otherwise np.mean(rows, axis=0)."
+def embed(text):
+    # average of the rows of E for the known words in `text`.
+    # if no word is known, return a vector of zeros.
+    ...
+
+print(np.round(embed("Training tips for a new puppy"), 2))
+```
+
+```python tests
+assert embed("dog").shape == (10,), f"expected a vector of 10 numbers, got shape {embed('dog').shape}"
+assert np.allclose(embed("dog"), E[index["dog"]]), "one known word: the embedding is just that word's row"
+assert np.allclose(embed("dog cat"), (E[index["dog"]] + E[index["cat"]]) / 2), "two words: average their rows"
+assert np.allclose(embed("the dog and zebra"), E[index["dog"]]), "skip filler words and unknown words like 'zebra'"
+assert np.allclose(embed("xyzzy"), 0), "no known words: return zeros"
+```
+
+```python solution
+def embed(text):
+    rows = [E[index[w]] for w in tokenize(text) if w in index]
+    if not rows:
+        return np.zeros(E.shape[1])
+    return np.mean(rows, axis=0)
+
+print(np.round(embed("Training tips for a new puppy"), 2))
+```
+
+---
+
+<Milestone n={6} title="Search by meaning" />
+
+Put it together. Embed the query, embed every document, and rank documents by cosine similarity with the query.
+
+```python exercise title="search(query, k)" hint="q = embed(query). Score each doc with cosine(q, embed(doc)), make (score, doc) pairs, sort by score high to low, return the first k. If q is all zeros, cosine divides by 0: return [] in that case."
+def search(query, k=3):
+    # return the k best (score, doc) pairs, highest cosine similarity first.
+    # if the query has no known words, return [].
+    ...
+
+for score, doc in search("dog"):
+    print(f"{score:.2f}  {doc}")
+```
+
+```python tests
+assert search("dog")[0][1] == "Training tips for a new puppy", f"'dog' should find the puppy article first, got {search('dog')[0][1]!r}"
+assert search("umbrella")[0][1] == "Storm warning: heavy rain and strong wind", "'umbrella' should find the storm article first"
+assert search("computer")[0][1] == "Laptop battery life explained", "'computer' should find the laptop article first"
+_s = [s for s, _ in search("dinner", 5)]
+assert len(_s) == 5 and _s == sorted(_s, reverse=True), "return k results, sorted from highest score to lowest"
+assert search("xyzzy") == [], "a query with no known words should return []"
+```
+
+```python solution
+def search(query, k=3):
+    q = embed(query)
+    if not q.any():
+        return []
+    scored = [(cosine(q, embed(doc)), doc) for doc in DOCS]
+    scored.sort(key=lambda pair: -pair[0])
+    return scored[:k]
+
+for score, doc in search("dog"):
+    print(f"{score:.2f}  {doc}")
+```
+
+Now compare the two engines side by side:
+
+```python run title="Keywords vs. meaning"
+for query in ["dog", "umbrella", "computer", "dinner", "a walk in the park"]:
+    kw = keyword_search(query, 1)
+    sem = search(query, 1)
+    print(f"{query!r}")
+    print("   keywords:", kw[0][1] if kw else "(nothing)")
+    print("   meaning: ", sem[0][1])
+```
+
+None of those queries shares a word with the article it finds. Try your own queries. Words that aren't in the 46 sentences are invisible to it, which is the same problem as [UNK] from the tokens lesson.
+
+---
+
+## You built a *search engine*
+
+You learned word meanings from raw sentences, with no labels, and used them to search by meaning. The same pipeline, with a neural network instead of SVD and billions of sentences instead of 46, powers semantic search in real products.
+
+<Recap>
+
+- **Keyword search** only matches exact words, so "dog" misses "puppy".
+- A **co-occurrence table** records the company each word keeps.
+- **SVD** squeezes that table into short embeddings where words with similar company point the same way.
+- Averaging word vectors gives a **document embedding**; ranking by **cosine similarity** gives search by meaning.
+
+</Recap>
+
+<Stretch>
+
+- **Hybrid search.** Real systems often combine both: try `score = cosine + 0.2 * keyword_score` and see which queries it helps.
+- **Fewer or more dimensions.** Rebuild `E` with 3 or 30 columns instead of 10. When does search get worse?
+- **Weight rare words.** Common words like "team" say less than rare ones like "stadium". Weight each word in `embed` by `1 / count` in the corpus.
+- **Add a topic.** Write eight sentences about music, plus an article, and check that "guitar" finds it.
+
+</Stretch>
+
+Next chapter: one vector per word isn't enough, because the same word means different things in different sentences. Attention fixes that.

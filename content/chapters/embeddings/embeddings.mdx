@@ -1,0 +1,198 @@
+## An id is just a *name*
+
+After tokenising, "cat" might be token 6 and "chicken" token 8. Those numbers are labels, like seat numbers. Seat 6 and seat 8 are next to each other; that says nothing about the people sitting in them. Doing maths on ids is nonsense: the average of "cat" and "chicken" is not token 7.
+
+A common first fix is **one-hot encoding**: give each token a list as long as the vocabulary, all zeros except a single 1 at its own id. With 40 words, "cat" becomes 40 numbers with a 1 in position 6.
+
+```python setup
+import numpy as np
+
+words = ["cat", "kitten", "dog", "puppy", "lion", "chicken", "apple",
+         "bread", "pizza", "paris", "london", "happy", "sad"]
+E = np.array([
+    [0.12, 0.81], [0.05, 0.73], [0.21, 0.86], [0.24, 0.76], [0.33, 0.94],
+    [0.10, 0.53], [0.05, 0.33], [0.22, 0.36], [0.21, 0.13], [0.71, 0.88],
+    [0.83, 0.93], [0.68, 0.32], [0.90, 0.32],
+])
+```
+
+<Predict
+  question="With one-hot vectors, what is the straight-line distance between `cat` and `kitten`?"
+  min={0}
+  max={3}
+  step={0.01}
+  answer={1.41}
+  tolerance={0.15}
+  explain="Two one-hot vectors differ in exactly two places, each by 1. So the distance is √(1² + 1²) = √2 ≈ 1.41. That holds for every pair of different words."
+/>
+
+```python run title="Every pair, the same distance"
+vocab = ["cat", "kitten", "london"]
+one_hot = np.eye(len(vocab))          # one row per word, a single 1 in each
+for i in range(len(vocab)):
+    for j in range(i + 1, len(vocab)):
+        d = np.linalg.norm(one_hot[i] - one_hot[j])
+        print(f"{vocab[i]:>6} to {vocab[j]:<6} {d:.3f}")
+```
+
+One-hot vectors are honest but useless for meaning: "cat" is exactly as far from "kitten" as from "london".
+
+---
+
+## Give every word *coordinates*
+
+An **embedding** is a short list of numbers for each token, chosen so that tokens with similar meanings get similar numbers. With two numbers per word, you can draw them as points on a map.
+
+<MeaningMap />
+
+Switch from one-hot ids to embeddings and watch the words find their groups. Then tap around:
+
+- Tap "cat". Its nearest neighbours are other animals.
+- Tap "chicken". It sits between the animals and the food, because it's both.
+- Tap "king", then "queen". The people form their own neighbourhood.
+
+<KeyIdea>
+An embedding turns a token into a point in space, so that *similar meaning becomes nearby position*.
+</KeyIdea>
+
+---
+
+## Where the numbers *come from*
+
+Nobody places real embeddings by hand. They are learned from text, using one idea:
+
+> You shall know a word by the company it keeps. (J. R. Firth, 1957)
+
+Try it. "I spread some **wug** on my toast." You've never seen "wug", but you'd bet it's like butter or jam. You worked that out from the words around it. Words that appear in similar sentences tend to have similar meanings. This is called the **distributional hypothesis**.
+
+A model learns embeddings by starting every token at a random position and then nudging positions, by gradient descent, so it gets better at a task like predicting nearby words. Tokens used in the same kinds of sentences get nudged in the same directions and end up close together.
+
+<Quiz
+  question="A model learns embeddings from millions of sentences. Which word most likely ends up closest to `puppy`?"
+  options={[
+    "`puppet`: it has almost the same letters",
+    "`kitten`: it's used in very similar sentences",
+    "`walk`: it often appears in the same sentences as puppy",
+    "`pupil`: it starts with the same three letters",
+  ]}
+  answer={1}
+  feedback={[
+    "The model never looks at spelling. To it, `puppet` is just another id.",
+    null,
+    "Close, but walk fills a different slot in the sentence. Embeddings mostly group words you could swap for each other: 'I fed the ___'.",
+    "Spelling plays no part. Only the contexts a word appears in matter.",
+  ]}
+  explain="`Kitten` turns up in the same slots as `puppy`: 'a cute ___', 'we adopted a ___', 'the ___ was asleep'. Swappable words end up close together."
+/>
+
+<Analogy title="Seating plan at a wedding">
+Nobody tells the guests where to sit by meaning, yet a seating plan ends up grouping people: the cousins together, the colleagues together, the university friends together. You could guess who someone is just from their table. Embeddings are the seating plan a model works out for words, from who they keep turning up with.
+</Analogy>
+
+<DeepDive title="word2vec, GloVe and what they really compute">
+**word2vec** (Mikolov et al., 2013) trains two embedding tables with a tiny task: for each word in the text, push its vector towards the vectors of words that appear within a few positions of it, and away from a handful of random "negative" words. That's skip-gram with negative sampling. **GloVe** (Pennington et al., 2014) fits vectors directly to global co-occurrence counts.
+
+The two are closer than they look. Levy and Goldberg (2014) showed that skip-gram with negative sampling implicitly factorises a matrix of (shifted) **pointwise mutual information** between words and contexts. Either way, the vectors compress "which contexts does this word appear in?".
+
+A known side effect: antonyms like "hot" and "cold" appear in the same contexts ("the water is ___"), so they often end up close together. Closeness means "used similarly", which is not always "means the same".
+</DeepDive>
+
+---
+
+## An embedding is a *lookup*
+
+In a model, all the embeddings live in one table called the **embedding matrix**, with one row per token. Embedding a token means fetching its row by id. That's all.
+
+The setup for this lesson loaded 13 words from the map and their coordinates as a NumPy array `E`, one row per word.
+
+```python run title="Look up a row"
+idx = words.index("cat")
+print("id of cat:", idx)
+print("its embedding:", E[idx])
+
+one_hot = np.zeros(len(words))
+one_hot[idx] = 1
+print("one-hot @ E: ", one_hot @ E)
+```
+
+Multiplying a one-hot vector by the table picks out a row. So an embedding layer is a matrix multiplication, which means its numbers can be trained by gradient descent like any other weights.
+
+Now use the table to find a word's neighbours.
+
+```python exercise title="nearest(word, k)" hint="v = E[words.index(word)]. np.linalg.norm(E - v, axis=1) gives every distance at once. np.argsort sorts them; skip the word itself and keep k."
+def nearest(word, k=3):
+    # return the k words closest to `word` (straight-line distance),
+    # closest first, not including `word` itself
+    ...
+
+print(nearest("puppy"))
+print(nearest("paris", 1))
+```
+
+```python tests
+assert nearest("puppy", 2) == ["dog", "cat"], f"expected ['dog', 'cat'] for puppy, got {nearest('puppy', 2)}"
+assert nearest("paris", 1) == ["london"], "paris's nearest neighbour should be london"
+assert "cat" not in nearest("cat", 5), "don't include the word itself"
+assert len(nearest("apple", 4)) == 4, "return exactly k words"
+```
+
+```python solution
+def nearest(word, k=3):
+    v = E[words.index(word)]
+    d = np.linalg.norm(E - v, axis=1)
+    order = [i for i in np.argsort(d) if words[i] != word]
+    return [words[i] for i in order[:k]]
+
+print(nearest("puppy"))
+print(nearest("paris", 1))
+```
+
+<UnderTheHood title="Why one-hot times a matrix picks a row">
+If $x$ is one-hot with its 1 at position $i$, then $(xE)_j = \sum_k x_k E_{kj} = E_{ij}$: every term is zero except row $i$. Frameworks skip the multiplication and index the row directly (`nn.Embedding` in PyTorch), which gives the same result far faster. During training, only the rows of tokens that appeared in a batch get a gradient.
+</UnderTheHood>
+
+---
+
+## More than *two* numbers
+
+Two numbers make a nice map, but they can't hold much. Real embeddings are much longer:
+
+| Model | Numbers per token |
+| --- | --- |
+| word2vec (2013) | 300 |
+| GPT-2 small (2019) | 768 |
+| GPT-3 (2020) | 12,288 |
+
+You can't picture 768 dimensions, but the idea is unchanged: similar tokens get nearby points. With that much room, a token can be close to many different groups at once. "Paris" can be near other cities, near France, and near fashion, each along different directions.
+
+Individual numbers rarely mean anything you could name. There's no "animal-ness" slot. Meaning lives in directions and neighbourhoods, which is why the next lesson measures angles between vectors.
+
+<Predict
+  question="GPT-2 small has 50,257 tokens and 768 numbers per token. How many million numbers are in its embedding table?"
+  min={0}
+  max={100}
+  step={0.1}
+  unit="M"
+  answer={38.6}
+  tolerance={4}
+  explain="50,257 × 768 = 38,597,376. That's almost a third of GPT-2 small's 124 million parameters, spent on a lookup table."
+/>
+
+<DeepDive title="Looking at high-dimensional embeddings">
+To draw embeddings, people squash them to 2D. **PCA** keeps the directions of greatest spread and preserves big structure. **t-SNE** and **UMAP** preserve local neighbourhoods and are better at showing clusters, but distances between clusters, and cluster sizes, on their plots mean very little. Treat any 2D picture of embeddings as a sketch, including the one on this page.
+</DeepDive>
+
+---
+
+## Words, *placed*
+
+<Recap>
+
+- Token ids are just names. One-hot vectors make every word equally far from every other.
+- An **embedding** gives each token a list of numbers: a point in space where nearby means similar.
+- Embeddings are learned from which words appear in similar contexts (the **distributional hypothesis**).
+- In a model they're rows of an **embedding matrix**, looked up by id and trained like any other weights.
+
+</Recap>
+
+Next: how to measure "similar" properly, with angles instead of rulers.

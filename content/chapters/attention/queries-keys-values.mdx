@@ -1,0 +1,201 @@
+## Three *roles*
+
+Last lesson, "bank" gave each word a relevance score. Where do those scores come from? From three new vectors that every token makes out of its own embedding:
+
+- A **query**: what am I looking for?
+- A **key**: what do I have to offer? Other tokens' queries are matched against it.
+- A **value**: what I pass on to any token that pays attention to me.
+
+The query and key decide **how much** to attend. The value decides **what** gets passed along.
+
+<Analogy title="Searching for a video">
+You type "cute puppy" into a video site. That's your **query**. Every video has a title and tags: its **key**. The site matches your query against every key, and what you actually get to watch is the video itself: its **value**. The title gets the video found; the content is what you take away.
+</Analogy>
+
+Our example sentence is "the fluffy cat sat", with tiny four-number vectors made by hand so you can read them. For queries and keys, the four slots mean roughly "thing", "describes something", "action" and "pointer word (like 'the')". For example, "sat" asks for a thing (the one doing the sitting) and a little for actions, and "cat"'s key says "I'm a thing".
+
+<UnderTheHood title="Where q, k and v come from">
+Each token's embedding $x$ (a row vector of length $d_\text{model}$) is multiplied by three learned matrices:
+
+$$
+q = x W_Q, \qquad k = x W_K, \qquad v = x W_V
+$$
+
+Stack all $n$ tokens as the rows of a matrix $X$ and you get all of them at once: $Q = XW_Q$, $K = XW_K$, $V = XW_V$. In GPT-2 small, $d_\text{model} = 768$ and each head (lesson 3) uses queries and keys of length 64. The matrices start random and are learned by gradient descent, like every other weight. Nobody decides that slot 1 means "thing": in a real model the slots aren't readable like ours.
+</UnderTheHood>
+
+---
+
+## Follow one *query*
+
+Here is the whole computation for one token. It starts with "sat". Press **Next** to go through the four stages, then pick other query tokens.
+
+<QKVStepper />
+
+What each stage does:
+
+1. **Score.** Dot the query with every key (multiply matching numbers, add up). A big score means "this key matches what I'm looking for".
+2. **Scale.** Divide every score by $\sqrt{d}$, the square root of the vector length. Here $d = 4$, so divide by 2.
+3. **Softmax.** Turn the scores into weights between 0 and 1 that add up to 1.
+4. **Mix.** Add up the values, each multiplied by its weight.
+
+"sat" ends up with 61% of "cat"'s value: it now carries the information that an animal did the sitting. "cat" takes most from "fluffy", so it now knows it's soft. Each token comes out knowing a bit more about its sentence.
+
+---
+
+## Softmax: scores to *weights*
+
+Scores can be any numbers, negative or huge. Weights must be positive and add up to 1. **Softmax** does the conversion in two moves:
+
+1. Raise $e$ (about 2.718) to the power of each score. Everything becomes positive, and bigger scores grow much faster.
+2. Divide each result by the total, so they add up to 1.
+
+$$
+\text{softmax}(s)_i = \frac{e^{s_i}}{\sum_j e^{s_j}}
+$$
+
+<Predict
+  question="Three scores: 2, 1 and 0. After softmax, what percentage goes to the first one?"
+  min={0}
+  max={100}
+  step={1}
+  unit="%"
+  answer={67}
+  tolerance={6}
+  explain="e² ≈ 7.39, e¹ ≈ 2.72, e⁰ = 1. Total ≈ 11.11. So 7.39 / 11.11 ≈ 67%. A gap of 1 in score means a factor of e ≈ 2.7 in weight."
+/>
+
+Drag the scores below. Then play with the **temperature**: the scores are divided by it before softmax.
+
+<AttentionSoftmax />
+
+Low temperature makes the biggest score take nearly everything. High temperature spreads the weight evenly. Attention's divide-by-$\sqrt{d}$ is a temperature too.
+
+```python setup
+import numpy as np
+
+tokens = ["the", "fluffy", "cat", "sat"]
+Q = np.array([[1, 0, 0, 0], [2, 0, 0, 0], [0, 2, 0, 1], [2, 0, 1, 0]], dtype=float)
+K = np.array([[0, 0, 0, 2], [0, 2, 0, 0], [2, 0, 0, 0], [0, 0, 2, 0]], dtype=float)
+V = np.array([[0, 0, 0, 1], [0, 1, 0, 0], [1, 0, 0, 0], [0, 0, 1, 0]], dtype=float)
+```
+
+```python exercise title="softmax(scores)" hint="e = np.exp(np.asarray(scores, dtype=float)), then return e / e.sum()."
+def softmax(scores):
+    # scores: a list or 1-D array of numbers
+    # return an array of positive weights that add up to 1
+    ...
+
+print(np.round(softmax([2, 1, 0]), 3))
+```
+
+```python tests
+assert np.allclose(softmax([2, 1, 0]), [0.665, 0.245, 0.090], atol=1e-3), f"softmax([2, 1, 0]) should be about [0.665, 0.245, 0.090], got {softmax([2, 1, 0])}"
+assert abs(softmax([3.0, -1.0, 0.5, 7.0]).sum() - 1) < 1e-9, "the weights should add up to 1"
+assert np.allclose(softmax([5, 5, 5, 5]), 0.25), "equal scores should give equal weights"
+assert np.all(softmax([-10, 0, 10]) > 0), "every weight should be positive, even for very negative scores"
+```
+
+```python solution
+def softmax(scores):
+    e = np.exp(np.asarray(scores, dtype=float))
+    return e / e.sum()
+
+print(np.round(softmax([2, 1, 0]), 3))
+```
+
+---
+
+## Why divide by *√d*?
+
+A dot product adds up $d$ products. The longer the vectors, the bigger the sums tend to get. Real models use $d = 64$ or more, and without scaling the scores would be large. Large scores make softmax put almost all the weight on one token.
+
+```python run title="Scores grow with d"
+rng = np.random.default_rng(0)
+for d in [4, 64, 512]:
+    q = rng.normal(size=(2000, d))
+    k = rng.normal(size=(2000, d))
+    s = (q * k).sum(axis=1)                  # 2000 random dot products
+    print(f"d = {d:>3}: spread of scores = {s.std():5.1f}   after dividing by √d: {(s / np.sqrt(d)).std():.2f}")
+```
+
+The spread grows like $\sqrt{d}$, so dividing by $\sqrt{d}$ brings it back to about 1, whatever the size. Here's what that does to softmax with five random keys at $d = 512$:
+
+```python run title="Without scaling, softmax picks one winner"
+q = rng.normal(size=512)
+keys = rng.normal(size=(5, 512))
+raw = keys @ q
+print("raw scores:        ", np.round(raw, 1))
+print("softmax of raw:    ", np.round(softmax(raw), 3))
+print("softmax after ÷√d: ", np.round(softmax(raw / np.sqrt(512)), 3))
+```
+
+An all-or-nothing softmax is bad for learning. If one token gets 100%, nudging any score barely changes the weights, so the gradient is almost zero and training stalls.
+
+<DeepDive title="The variance argument, and saturation">
+Suppose the entries of $q$ and $k$ are independent with mean 0 and variance 1. Each product $q_i k_i$ then has mean 0 and variance 1, so the sum $q\cdot k = \sum_{i=1}^{d} q_i k_i$ has mean 0 and variance $d$. Its standard deviation is $\sqrt{d}$, and $q\cdot k/\sqrt{d}$ has variance 1. This is the reason Vaswani et al. (2017) give for the scaling.
+
+The gradient of softmax is $\partial p_i/\partial s_j = p_i(\delta_{ij} - p_j)$. When one $p_i$ is close to 1 and the rest close to 0, every term is close to 0: the softmax is **saturated**. Keeping scores around unit scale keeps the weights soft enough to learn from. In practice the learned $W_Q$ and $W_K$ also adapt, but the fixed $1/\sqrt{d}$ gives training a sensible starting point.
+</DeepDive>
+
+---
+
+## All tokens at *once*
+
+You followed one query. In practice every token's query is scored against every key at the same time, with matrix multiplication. Stack the queries as rows of $Q$, the keys as rows of $K$, the values as rows of $V$, and the whole thing fits on one line:
+
+$$
+\text{Attention}(Q, K, V) = \text{softmax}\!\left(\frac{QK^\top}{\sqrt{d}}\right) V
+$$
+
+In words: score every query against every key, scale, softmax each row, then mix the values. Here it is on "the fluffy cat sat", using your `softmax`. The weights match the grid in the visual.
+
+```python run title="Scaled dot-product attention"
+d = Q.shape[1]
+scores = Q @ K.T / np.sqrt(d)                      # 4 x 4: one row per query
+weights = np.array([softmax(row) for row in scores])
+output = weights @ V                               # 4 x 4: one new vector per token
+
+print("weights (rows = queries, columns = keys):")
+print(np.round(weights, 2))
+print()
+for t, row in zip(tokens, output):
+    print(f"{t:>6} ->", np.round(row, 2))
+```
+
+<Quiz
+  question="In the attention weights grid, what does the row for `sat` tell you?"
+  options={[
+    "How much `sat` takes from each token. The row adds up to 1",
+    "How much each token takes from `sat`",
+    "How similar `sat`'s embedding is to each other embedding",
+    "The probability that each token comes after `sat`",
+  ]}
+  answer={0}
+  feedback={[
+    null,
+    "That's the column for `sat`. Columns don't have to add up to 1.",
+    "Close in spirit, but the scores compare `sat`'s query with each key, not raw embeddings. And softmax has turned them into shares that sum to 1.",
+    "Attention weights aren't predictions of the next word. They say where `sat` gathers information from.",
+  ]}
+  explain="Each row is one token's query, spread over all the keys. That's why every row sums to 1 and columns don't have to."
+/>
+
+<UnderTheHood title="Shapes and cost">
+With $n$ tokens and key length $d_k$: $Q$ and $K$ are $n \times d_k$, so $QK^\top$ is $n \times n$, one score for every pair of tokens. $V$ is $n \times d_v$ and the output is $n \times d_v$. That $n \times n$ grid is why attention gets expensive for long texts: double the length and there are four times as many scores. The next lesson comes back to this.
+</UnderTheHood>
+
+---
+
+## Queries, keys and values, *recapped*
+
+<Recap>
+
+- Every token makes a **query** (what it wants), a **key** (what it offers) and a **value** (what it passes on), by multiplying its embedding by three learned matrices.
+- Score = query · key, divided by **√d** so scores don't grow with vector length.
+- **Softmax** turns each row of scores into weights that are positive and add up to 1.
+- Each token's output is the weighted sum of the values: $\text{softmax}(QK^\top/\sqrt{d})\,V$.
+
+</Recap>
+
+Next: attention is one part of a bigger machine. Time to build the whole transformer block.
