@@ -1,0 +1,214 @@
+```python setup
+import numpy as np
+import matplotlib.pyplot as plt
+
+def smiley(n=16):
+    sub = (np.arange(4) + 0.5) / 4
+    t = ((np.arange(n)[:, None] + sub) / n * 2 - 1).ravel()
+    y, x = np.meshgrid(t, t, indexing="ij")
+    d2 = x**2 + y**2
+    ring = (d2 >= 0.5184) & (d2 <= 0.8464)
+    eyes = ((x + 0.33)**2 + (y + 0.25)**2 <= 0.0225) | ((x - 0.33)**2 + (y + 0.25)**2 <= 0.0225)
+    dm2 = x**2 + (y - 0.02)**2
+    mouth = (dm2 >= 0.119025) & (dm2 <= 0.245025) & (y > 0.2)
+    hits = (ring | eyes | mouth).reshape(n, 4, n, 4).sum(axis=(1, 3))
+    return np.round(hits * 255 / 16).astype(np.uint8)
+
+def conv2d(img, kernel):
+    """Valid convolution (cross-correlation), stride 1."""
+    k = kernel.shape[0]
+    h, w = img.shape[0] - k + 1, img.shape[1] - k + 1
+    out = np.zeros((h, w))
+    for i in range(k):
+        for j in range(k):
+            out += kernel[i, j] * img[i:i + h, j:j + w]
+    return out
+
+VERTICAL = np.array([[-1, 0, 1], [-1, 0, 1], [-1, 0, 1]], dtype=float)
+```
+
+## One kernel finds *one* thing
+
+A kernel asks one question, such as "is there a vertical edge here?". To see anything interesting, a network needs to ask many questions at once.
+
+So a convolutional layer has many kernels, often 32, 64 or more. Each slides over the image on its own and makes its own feature map. The maps are stacked, one per kernel, just like the red, green and blue grids of a colour image. Each map in the stack is a **channel**.
+
+That stack is the input to the next layer. And here's where it gets interesting: the next layer's kernels don't look at pixels any more. They look at the edge maps. They can ask questions *about edges*.
+
+---
+
+## Edges become *corners*
+
+Here's a tiny network built by hand. Layer 1 has four kernels, one for each kind of edge: top, bottom, left and right. Layer 2 has four units that read the edge maps and look for corners: a top-left corner is a top edge running right that meets a left edge running down.
+
+<EdgeCornerLadder />
+
+Tap each map to see where it fires on the image. Then try the plus shape: it has 8 corners and every one is found, though nobody wrote a "plus" detector. Then pick **Draw your own** and make a shape.
+
+Notice what the corner units depend on. They never read the image, only the edge maps. But each edge unit reads 2 pixels, and a corner unit reads several edge units, so a corner unit depends on a 4 × 4 patch of the image. Each layer up sees a bigger patch, and recognises a more complex pattern.
+
+<KeyIdea>
+Stacking convolutions builds a *hierarchy*: edges, then corners and curves, then parts, then whole objects. Each layer describes the image in terms of the layer below.
+</KeyIdea>
+
+<UnderTheHood title="The exact weights in this hand-built network">
+Layer 1 kernels are 3 × 3 with two non-zero weights. The top-edge kernel has +1 in the centre and −1 just above it, so it computes "this pixel minus the one above". After a **ReLU** (negative values become 0), it fires only where a bright pixel sits under a dark one.
+
+A layer 2 unit, such as top-left corner, adds up 6 numbers from two channels: the top-edge map at its own position and the two positions to its right, plus the left-edge map at its own position and the two below. Then it adds a bias of −5 and applies ReLU. Only a pixel with all 6 edge units firing gets past the −5, so it fires exactly where a top edge and a left edge meet, each at least 3 pixels long.
+
+That's an ordinary convolutional layer: weights, a bias and ReLU, reading a stack of channels. In a real network the same structure is there, but training picks every weight.
+</UnderTheHood>
+
+---
+
+## Shrink to see *more*
+
+Between convolutional layers, networks often **pool**: they shrink each feature map by summarising small blocks. The most common is **max pooling** with 2 × 2 blocks: keep the largest number in each block, drop the other three.
+
+<PoolingDemo />
+
+Drag the 9 around. While it stays inside its 2 × 2 block, the pooled grid doesn't change at all. Pooling cares *whether* a feature fired in that small area, not exactly where. Switch to **Average** to compare: the 9 gets diluted.
+
+Pooling does three useful things:
+
+- **Less to compute.** Each 2 × 2 pool keeps a quarter of the numbers.
+- **Some tolerance to small shifts**, as you just saw.
+- **Later layers see further.** After a pool, one step in the feature map covers two pixels of the image, so the next kernel's 3 × 3 window spans a wider area.
+
+<UnderTheHood title="How gradients get through max pooling">
+Max pooling has a local slope of 1 for the winning input and 0 for the other three: nudge a loser a little and the output doesn't change. So in the backward pass, all of the gradient flows to whichever value was the maximum, and the rest get none. Frameworks remember which position won during the forward pass for exactly this reason. Many modern networks skip pooling and shrink with stride-2 convolutions instead, which learn how to downsample.
+</UnderTheHood>
+
+---
+
+## Each layer sees a *bigger* patch
+
+The patch of the input image that one unit depends on is its **receptive field**. Build a stack and watch it grow:
+
+<ReceptiveFieldStack />
+
+Each 3 × 3 convolution adds one pixel on each side. A pool doubles how much every layer above it adds.
+
+<Predict
+  question="Stack three 3 × 3 convolution layers with no pooling. How many input pixels wide is the receptive field of a unit in the top layer?"
+  min={1}
+  max={15}
+  step={1}
+  answer={7}
+  explain="Start at 1 (the unit itself). Each 3 × 3 layer adds a pixel on each side: 1 + 2 + 2 + 2 = 7. So a 7 × 7 patch of the image."
+/>
+
+```python run title="Receptive fields of real networks"
+def receptive_field(layers):
+    r, jump = 1, 1           # field size, and input pixels per step at this layer
+    for layer in layers:
+        if layer == "conv3":
+            r += 2 * jump
+        elif layer == "pool2":
+            r += jump
+            jump *= 2
+    return r
+
+vgg16 = ["conv3", "conv3", "pool2",
+         "conv3", "conv3", "pool2",
+         "conv3", "conv3", "conv3", "pool2",
+         "conv3", "conv3", "conv3", "pool2",
+         "conv3", "conv3", "conv3"]
+print("three 3x3 convs:            ", receptive_field(["conv3"] * 3))
+print("VGG-16, last conv layer:     ", receptive_field(vgg16))
+```
+
+VGG-16, a famous image network from 2014, is mostly 3 × 3 convolutions. A unit in its last convolutional layer depends on a 196 × 196 patch of its 224 × 224 input: almost the whole picture.
+
+<DeepDive title="The receptive-field recurrence, and why the real one is smaller">
+With kernel size $k_l$ and stride $s_l$ at layer $l$, the receptive field $r$ and the jump $j$ (input pixels between neighbouring units) follow
+
+$$
+r_l = r_{l-1} + (k_l - 1)\, j_{l-1}, \qquad j_l = j_{l-1}\, s_l, \qquad r_0 = j_0 = 1
+$$
+
+A 2 × 2 pool is $k = 2, s = 2$. This is the *theoretical* receptive field. Pixels near its edge reach the unit along far fewer paths than pixels at the centre, so their influence is small: the **effective** receptive field is roughly Gaussian and much narrower (Luo et al., 2016). Dilated convolutions, which space out the kernel's taps, grow receptive fields faster without pooling.
+</DeepDive>
+
+---
+
+## What real networks *learn*
+
+Nobody hand-builds corner detectors in practice. You give a convolutional network millions of labelled photos and train every kernel with backpropagation. When researchers looked inside trained networks (Zeiler & Fergus, 2014), they found the hierarchy had appeared on its own:
+
+- **First layer:** edges at every angle, and blobs of colour. Much like the kernels in this chapter.
+- **Next layers:** corners, curves, stripes, textures like fur or mesh.
+- **Middle layers:** parts: eyes, wheels, letters, petals.
+- **Last layers:** whole objects and scenes: faces, dogs, cars.
+
+<Quiz
+  question="In a trained image classifier, where would you most likely find a unit that fires for dog faces?"
+  options={["In the first layer's kernels", "In the last convolutional layers", "In the pixels", "Nowhere: networks don't learn parts"]}
+  answer={1}
+  feedback={[
+    "A first-layer unit sees a few pixels. A dog's face is far bigger than its receptive field.",
+    null,
+    "Pixels are only brightness values. A face is a pattern across thousands of them.",
+    "Researchers have found units like this many times by showing networks images and seeing what makes each unit fire.",
+  ]}
+  explain="Detecting a face needs a big receptive field and a vocabulary of parts to combine: eyes, nose, fur texture. Both only exist deep in the stack."
+/>
+
+<DeepDive title="From LeNet to today">
+LeCun and colleagues trained convolutional networks with backprop to read handwritten digits in 1989, and LeNet-5 (1998) read cheques for banks. In 2012 AlexNet won the ImageNet competition by a wide margin, using GPUs, ReLU and dropout, and started the deep learning boom. VGG (2014) showed that stacks of small 3 × 3 kernels work well; ResNet (2015) added skip connections and trained networks over 100 layers deep. Since 2020, Vision Transformers, which use the attention mechanism from chapter 9 on image patches, match or beat convolutional networks when trained on enough data. Convolutions remain common, especially where data or compute is limited.
+</DeepDive>
+
+---
+
+## Your turn: max *pooling*
+
+Write 2 × 2 max pooling. If the height or width is odd, drop the last row or column that doesn't fill a block.
+
+```python exercise title="max_pool(x, size)" hint="Trim to whole blocks: h, w = x.shape[0] // size, x.shape[1] // size. Then either loop over blocks taking .max(), or use x[:h*size, :w*size].reshape(h, size, w, size).max(axis=(1, 3))."
+def max_pool(x, size=2):
+    # return an array of shape (x.shape[0] // size, x.shape[1] // size)
+    # where each value is the max of one size × size block
+    ...
+```
+
+```python tests
+_x = np.array([[1, 2, 0, 5], [3, 4, 1, 1], [0, 0, 7, 0], [9, 0, 0, 6]])
+assert np.array_equal(max_pool(_x, 2), [[4, 5], [9, 7]]), f"expected [[4, 5], [9, 7]], got {max_pool(_x, 2).tolist()}"
+assert max_pool(np.ones((5, 5)), 2).shape == (2, 2), "a 5 × 5 map should pool to 2 × 2 (drop the leftover row and column)"
+assert max_pool(np.arange(36).reshape(6, 6), 3).tolist() == [[14, 17], [32, 35]], "it should work for size=3 too"
+```
+
+```python solution
+def max_pool(x, size=2):
+    h, w = x.shape[0] // size, x.shape[1] // size
+    return x[:h * size, :w * size].reshape(h, size, w, size).max(axis=(1, 3))
+```
+
+Now run the whole pipeline on the smiley: convolve, ReLU, pool.
+
+```python run title="Convolve → ReLU → pool"
+img = smiley(16) / 255
+edges = np.maximum(0, conv2d(img, VERTICAL))   # ReLU keeps "brighter to the right"
+pooled = max_pool(edges, 2)
+
+fig, axes = plt.subplots(1, 3, figsize=(9.6, 3.3))
+for ax, im, title in zip(axes, [img, edges, pooled], ["image 16×16", "edges + ReLU 14×14", "max-pooled 7×7"]):
+    ax.imshow(im, cmap="gray")
+    ax.set_title(title)
+    ax.axis("off")
+plt.show()
+```
+
+From 256 pixels to 49 numbers, and the two sides of the face still stand out. Stack a few more of these blocks, end with an ordinary layer from chapter 5 that turns the last feature maps into class scores, and you have a **convolutional neural network** (CNN).
+
+<Recap>
+
+- A convolutional layer has many kernels. Their feature maps stack into **channels**.
+- Later layers read earlier layers' maps, so features build up: edges, corners, parts, objects.
+- **Max pooling** shrinks maps by keeping the strongest response in each block, which tolerates small shifts.
+- A unit's **receptive field** is the patch of image it depends on. It grows with every layer, faster with pooling.
+- In trained networks nobody designs the kernels. Backprop finds the hierarchy.
+
+</Recap>
+
+Next: the project, where you build an edge detector from scratch in NumPy.

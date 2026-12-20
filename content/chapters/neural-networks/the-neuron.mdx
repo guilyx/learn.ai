@@ -1,0 +1,147 @@
+```python setup
+import numpy as np
+
+def step(z):
+    return (np.asarray(z) > 0).astype(int)
+
+def neuron(x, w, b, activation=step):
+    """One artificial neuron: weigh the inputs, add them up with the bias, then activate."""
+    return activation(np.dot(x, w) + b)
+```
+
+## A tiny *decision-maker*
+
+Should you go for a run? You weigh things up without thinking. Sunshine pulls you towards yes. Having free time pulls you towards yes. Being tired pulls you towards no, and pulls hard. Add it all up, and if the total clears some bar, you go.
+
+That's the whole idea of an **artificial neuron**:
+
+1. Take some inputs (numbers).
+2. Multiply each by a **weight**: how much it matters, and in which direction.
+3. Add them up, plus a **bias**: how easily the neuron says yes.
+4. Pass the total through an **activation function** that decides what comes out.
+
+The name comes from brain cells, which collect signals from their neighbours and fire when the total is strong enough. An artificial neuron is a very loose cartoon of that. Don't take the biology literally.
+
+---
+
+## Inside one *neuron*
+
+Here is one neuron with three inputs. Wire thickness shows how big each weight is. The dashes flow in the direction the input pushes the total: up or down.
+
+<NeuronDiagram />
+
+In symbols, with inputs $x_1, x_2, x_3$:
+
+$$
+z = w_1 x_1 + w_2 x_2 + w_3 x_3 + b, \qquad \text{output} = f(z)
+$$
+
+where $f$ is the activation. With the sigmoid, this is exactly the logistic regression model from the last chapter. **A logistic regression model is one neuron.**
+
+<Callout kind="try">
+
+- Make the weight on "tired" bigger in size (more negative). How tired do you need to be before you stay in?
+- Set the bias to −3. The neuron gets lazy: it needs a lot of evidence before it says yes.
+- Switch to **Step**. Now the answer is a flat yes or no, with no "maybe".
+
+</Callout>
+
+<UnderTheHood title="Inputs, weights and bias as vectors">
+Stack the inputs into a vector $\mathbf{x}$ and the weights into $\mathbf{w}$. Then $z = \mathbf{w} \cdot \mathbf{x} + b$, the **dot product** plus the bias. In NumPy that's `np.dot(x, w) + b`.
+
+A whole layer of neurons is many dot products at once, so it becomes a matrix product: $\mathbf{z} = W\mathbf{x} + \mathbf{b}$, where each row of $W$ holds one neuron's weights. That one line is most of the arithmetic inside every neural network, and it's why they run so well on graphics chips, which are built to multiply matrices.
+</UnderTheHood>
+
+---
+
+## Neurons as *logic*
+
+With a step activation and inputs that are 0 or 1, a neuron can act like a logic gate. Here's **AND**: output 1 only if both inputs are 1. Weights of 1 each and a bias of −1.5 mean the total only clears 0 when both inputs are on.
+
+```python run title="An AND gate from one neuron"
+for x1 in [0, 1]:
+    for x2 in [0, 1]:
+        out = neuron([x1, x2], w=[1, 1], b=-1.5)
+        print(f"{x1} AND {x2} = {out}")
+```
+
+<Quiz
+  question="Keep both weights at 1. Which bias turns the neuron into OR (output 1 if at least one input is 1)?"
+  options={["b = −2.5", "b = −1.5", "b = −0.5", "b = 0.5"]}
+  answer={2}
+  feedback={[
+    "Even with both inputs on, the total is 2 − 2.5 = −0.5. The neuron never fires.",
+    "That's AND: one input gives 1 − 1.5 = −0.5, which doesn't fire.",
+    null,
+    "With no inputs on, the total is already 0.5, so it always fires. That's not OR, because 0 OR 0 should be 0.",
+  ]}
+  explain="With b = −0.5, one input on gives 0.5 (fires) and none gives −0.5 (doesn't). Change the bias in the code above and run it to check."
+/>
+
+---
+
+## One neuron, one *line*
+
+With two inputs, you can draw the neuron's behaviour on a map. Put $x_1$ across and $x_2$ up. The neuron fires where $w_1 x_1 + w_2 x_2 + b > 0$, which is one side of a straight line. The four corners are the four possible inputs.
+
+Make the neuron behave like each gate. Then try XOR.
+
+<GateLab />
+
+AND, OR and NAND ("not both") all work, because each one's 1s can be fenced off from its 0s by a single straight line. XOR, "one or the other but not both", can't. Its 1s sit on opposite corners, and no straight line puts two opposite corners on one side and the other two on the other side.
+
+<KeyIdea>
+One neuron draws *one straight line*. Anything that needs a bendy boundary is beyond it.
+</KeyIdea>
+
+---
+
+## Getting past the *XOR wall*
+
+If one line can't do it, use several neurons. XOR is "OR, but not AND". Build an OR neuron and a NAND neuron, then feed both of their outputs into an AND neuron.
+
+```python run title="XOR from three neurons"
+for x1 in [0, 1]:
+    for x2 in [0, 1]:
+        h1 = neuron([x1, x2], w=[1, 1], b=-0.5)      # OR
+        h2 = neuron([x1, x2], w=[-1, -1], b=1.5)     # NAND
+        out = neuron([h1, h2], w=[1, 1], b=-1.5)     # AND
+        print(f"{x1} XOR {x2} = {out}    (hidden: OR={h1}, NAND={h2})")
+```
+
+The first two neurons form a **hidden layer**: their outputs aren't the answer, they're new features for the next neuron to use. Each hidden neuron draws its own line, and the output neuron combines them. That's a neural network.
+
+<Quiz
+  question="Why does putting neurons in layers get past the XOR wall?"
+  options={[
+    "Layers let the network store the four XOR answers in memory",
+    "Each hidden neuron draws a line, and the next neuron combines those lines into a shape no single line could make",
+    "More neurons make the step function smoother",
+    "It doesn't. XOR needs a different kind of computer",
+  ]}
+  answer={1}
+  feedback={[
+    "Nothing is stored. The network computes the answer from the inputs, and would work on inputs like 0.9 and 0.1 too.",
+    null,
+    "The activation is the same step function. What changed is that outputs feed into other neurons.",
+    "The three-neuron code above computes XOR. Layers are enough.",
+  ]}
+  explain="The hidden neurons turn the inputs into new features (here, OR and NAND). In those features, XOR is easy: it's plain AND. Learning good intermediate features is what every hidden layer does."
+/>
+
+<DeepDive title="The perceptron and the XOR winter">
+Frank Rosenblatt's **perceptron** (1958) was a single step neuron with a learning rule: when it gets an example wrong, add the input to the weights (or subtract it), $\mathbf{w} \leftarrow \mathbf{w} + \eta\,(y - \hat{y})\,\mathbf{x}$. The **perceptron convergence theorem** guarantees that if a separating line exists, this rule finds one in a finite number of updates.
+
+In 1969 Marvin Minsky and Seymour Papert's book *Perceptrons* proved that single-layer perceptrons can't compute functions like XOR, or tell whether a shape is connected. It was already known that multi-layer networks could represent XOR, as you saw above. The real problem was that nobody had a practical way to *train* the hidden weights, since the step function's slope is zero everywhere. Funding and interest faded for over a decade. The fix was smooth activations plus **backpropagation**, popularised by Rumelhart, Hinton and Williams in 1986. That's chapter 6.
+</DeepDive>
+
+<Recap>
+
+- An **artificial neuron** computes a weighted sum of its inputs plus a bias, $z = \mathbf{w} \cdot \mathbf{x} + b$, then applies an **activation**.
+- Logistic regression is one neuron with a sigmoid activation.
+- With two inputs, one neuron splits the plane with **one straight line**. AND, OR and NAND fit. XOR doesn't.
+- Feeding neurons into other neurons, in **layers**, gets past that limit.
+
+</Recap>
+
+Next: why the activation function matters so much, and what happens if you leave it out.

@@ -1,0 +1,190 @@
+```python setup
+import numpy as np
+import matplotlib.pyplot as plt
+
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+def make_ring(n=200, seed=0):
+    rng = np.random.default_rng(seed)
+    inner = np.arange(n) % 2 == 0
+    r = np.where(inner, rng.uniform(0, 0.4, n), rng.uniform(0.6, 0.9, n))
+    a = rng.uniform(0, 2 * np.pi, n)
+    X = np.column_stack([r * np.cos(a), r * np.sin(a)]) + rng.normal(0, 0.06, (n, 2))
+    return X, (~inner).astype(float)
+
+X, y = make_ring()
+
+def fit(X, y, hidden=8, lr=0.5, epochs=500, init="random", seed=0):
+    """Train a 2 → hidden (tanh) → 1 (sigmoid) network with full-batch gradient descent."""
+    rng = np.random.default_rng(seed)
+    if init == "random":
+        W1 = rng.normal(0, 1 / np.sqrt(X.shape[1]), (X.shape[1], hidden))
+        W2 = rng.normal(0, 1 / np.sqrt(hidden), (hidden, 1))
+    else:                                   # every weight starts at the same number
+        W1 = np.full((X.shape[1], hidden), float(init))
+        W2 = np.full((hidden, 1), float(init))
+    b1, b2 = np.zeros(hidden), np.zeros(1)
+    losses = []
+    for _ in range(epochs):
+        H = np.tanh(X @ W1 + b1)                        # forward
+        p = sigmoid(H @ W2 + b2).ravel()
+        losses.append(-np.mean(y * np.log(p + 1e-12) + (1 - y) * np.log(1 - p + 1e-12)))
+        d2 = (p - y)[:, None] / len(y)                  # backward (chapter 6 explains this)
+        d1 = d2 @ W2.T * (1 - H ** 2)
+        W2 -= lr * H.T @ d2; b2 -= lr * d2.sum(0)       # step
+        W1 -= lr * X.T @ d1; b1 -= lr * d1.sum(0)
+    return dict(W1=W1, b1=b1, W2=W2, b2=b2), losses
+
+def predict(net, X):
+    return sigmoid(np.tanh(X @ net["W1"] + net["b1"]) @ net["W2"] + net["b2"]).ravel()
+
+def plot_boundary(net, X, y, title=""):
+    g = np.linspace(-1.2, 1.2, 150)
+    gx, gy = np.meshgrid(g, g)
+    p = predict(net, np.column_stack([gx.ravel(), gy.ravel()])).reshape(gx.shape)
+    plt.contourf(gx, gy, p, levels=[0, 0.5, 1], colors=["C0", "C1"], alpha=0.15)
+    plt.contour(gx, gy, p, levels=[0.5], colors="C2", linewidths=2)
+    plt.scatter(X[:, 0], X[:, 1], c=np.where(y == 1, "C1", "C0"), s=12)
+    plt.gca().set_aspect("equal")
+    plt.title(title)
+    plt.show()
+```
+
+## The same *recipe*
+
+Training a neural network uses the loop you already know from logistic regression. Only the model in the middle is bigger.
+
+```python
+for epoch in range(epochs):
+    p = forward(X)               # 1. predict with the current weights
+    loss = log_loss(y, p)        # 2. measure how wrong
+    grads = backward(...)        # 3. find the slope for every weight
+    weights -= lr * grads        # 4. step downhill
+```
+
+Steps 1, 2 and 4 are nothing new. Step 3 is the hard part: a network might have millions of weights, and you need the slope of the loss for every one of them. The algorithm that does it efficiently, **backpropagation**, gets its own chapter next. For now, trust that it works and watch what it achieves.
+
+Two words you'll see: one **epoch** is one pass through all the training data. A **batch** is the handful of examples used for a single step. Taking steps on small batches instead of the whole dataset is called **stochastic gradient descent** (SGD).
+
+---
+
+## The *playground*
+
+This is a real neural network, training in your browser. Press **Play**.
+
+<NetworkPlayground />
+
+What you're looking at:
+
+- The **map** shows the network's probability for class B everywhere, with its decision boundary drawn on top. The dots are the training data.
+- The **diagram** shows the network. Every line is a weight, thicker for bigger, coloured by sign.
+- The **chart** shows the training loss falling, epoch by epoch.
+
+The default network has one hidden layer of 4 tanh units. On the ring, it gets about 99% of points right within about 100 epochs.
+
+---
+
+## Things to *try*
+
+This copy of the playground starts with only 2 hidden units. Change one thing at a time, then press **Reset** and **Play**.
+
+<NetworkPlayground units={2} />
+
+<Callout kind="try" title="Experiments">
+
+1. **Too few units.** With 2 units the network stalls around 85% on the ring. Set units to 3 and it reaches about 99%. That's the "third dimension" from the last lesson.
+2. **No bend.** Set the activation to **None** and use 3 layers of 8 units. However long you train, the boundary stays a straight line, and accuracy stays around 60%.
+3. **Learning rate.** With 4 units, try 0.01: after 500 epochs the loss is still above 0.5. Try 3: the loss curve gets jumpy as steps overshoot.
+4. **The spiral.** One layer of 4 units gets nowhere. Two layers of 10 tanh units get every point right, but only after sitting on a plateau for several hundred epochs. Switch the activation to ReLU and the same network gets there much sooner. Sigmoid barely moves at all.
+
+</Callout>
+
+<Quiz
+  question="You pick the ring, set the activation to None, and use 3 hidden layers of 8 units. What will the boundary look like after a long training run?"
+  options={[
+    "A circle, because 24 hidden units is plenty",
+    "A straight line",
+    "A jagged shape that overfits the dots",
+    "Nothing: the network won't train at all",
+  ]}
+  answer={1}
+  feedback={[
+    "The number of units doesn't matter when there are no bends. All 3 layers collapse into one.",
+    null,
+    "Overfitting needs a flexible model. With no activation, this model is as rigid as logistic regression.",
+    "It trains fine and the loss does go down a little. It can't get past the best straight line.",
+  ]}
+  explain="Without activations the network is a single linear layer in disguise, so its boundary is a straight line, and accuracy stalls around 60%. Switch back to tanh or ReLU and the ring is solved in seconds."
+/>
+
+---
+
+## Train one in *Python*
+
+The setup for this lesson defines `fit`, a complete network trainer in about 20 lines of NumPy: one tanh hidden layer, a sigmoid output, full-batch gradient descent. Change `hidden`, `lr` and `epochs` and run it again.
+
+```python run autorun title="Your own network on the ring"
+net, losses = fit(X, y, hidden=8, lr=0.5, epochs=500)
+acc = np.mean((predict(net, X) > 0.5) == y)
+print(f"loss {losses[0]:.3f} → {losses[-1]:.3f}    accuracy {acc:.1%}")
+plot_boundary(net, X, y, title="8 tanh hidden units")
+```
+
+With 8 hidden units it gets 199 of the 200 points. Try `hidden=1`: one unit draws one line and gets about 70%. Try `hidden=2` for about 87%.
+
+<UnderTheHood title="What one training step costs">
+For a batch of $n$ points, a layer with $d_{\text{in}}$ inputs and $d_{\text{out}}$ units does one matrix multiply of size $n \times d_{\text{in}}$ by $d_{\text{in}} \times d_{\text{out}}$ going forward, and two of the same size going backward. So a training step costs about three forward passes. That's true for networks of any size, and it's the reason backpropagation made neural networks practical: you get every gradient for roughly the price of running the model three times.
+</UnderTheHood>
+
+---
+
+## Where training *starts*
+
+Before the first step, every weight needs a value. Random numbers might seem lazy. Why not start them all at the same sensible value?
+
+```python run title="Start every weight at 0.5"
+net, losses = fit(X, y, hidden=8, init=0.5)
+print("accuracy:", np.mean((predict(net, X) > 0.5) == y))
+print("hidden-layer weights after training (one column per unit):")
+print(net["W1"].round(3))
+```
+
+All eight hidden units are still identical after 500 epochs. They started equal, so they computed the same thing, got the same gradient, and took the same step, every time. Eight units behaving as one can only draw one line, so accuracy is 55%.
+
+<Quiz
+  question="Why do networks start from random weights?"
+  options={[
+    "So that each training run gives a different answer, which is more scientific",
+    "So that hidden units start different, get different gradients, and learn different features",
+    "Because zero is not a valid weight",
+    "Random weights make the first loss smaller",
+  ]}
+  answer={1}
+  feedback={[
+    "Runs differing is a side effect, not the goal. Researchers often fix the random seed to make runs repeatable.",
+    null,
+    "Zero is a perfectly valid weight. The problem is all units sharing the same starting point.",
+    "The first loss is usually around 0.69 (a coin flip) either way.",
+  ]}
+  explain="Identical units stay identical, a problem called symmetry. Random starting weights break the symmetry so each unit can drift towards its own feature."
+/>
+
+<DeepDive title="How big should the random weights be?">
+Too small, and signals shrink layer by layer until nothing reaches the output. Too big, and tanh or sigmoid units saturate, their slopes vanish, and gradients die. The aim is to keep the variance of each layer's output about the same as its input's.
+
+A unit computes $z = \sum_{i=1}^{n} w_i x_i$. With independent, zero-mean weights and inputs, $\operatorname{Var}(z) = n \operatorname{Var}(w) \operatorname{Var}(x)$. Keeping $\operatorname{Var}(z) = \operatorname{Var}(x)$ needs $\operatorname{Var}(w) = 1/n$, where $n$ is the **fan-in**. That's **Xavier/Glorot initialisation** (the original averages fan-in and fan-out). ReLU zeroes half of its inputs, which halves the variance, so **He initialisation** (He et al., 2015) uses $\operatorname{Var}(w) = 2/n$. The playground uses exactly these: $\sqrt{1/n}$ for tanh and sigmoid, $\sqrt{2/n}$ for ReLU.
+
+Modern training adds more help on top: optimisers with per-weight step sizes such as **Adam** (Kingma and Ba, 2014), normalisation layers that re-centre activations, and residual connections that give gradients a shortcut through deep stacks.
+</DeepDive>
+
+<Recap>
+
+- Training a network is the same loop as before: **forward, loss, gradients, step**, repeated for many **epochs**, usually on small **batches**.
+- Capacity matters: too few units or no activation, and no amount of training helps.
+- The **learning rate** trades speed against stability. **ReLU** often trains faster than sigmoid or tanh.
+- Weights start **random** to break symmetry, scaled to keep signals a sensible size.
+
+</Recap>
+
+Next: build and train a network from scratch, and untangle a spiral.

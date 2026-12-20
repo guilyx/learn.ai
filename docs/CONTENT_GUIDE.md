@@ -18,7 +18,7 @@ Lessons are listed in `content/curriculum.ts`. Each lesson is one file: `content
 A lesson is a series of **steps**, shown one screen at a time. Separate steps with `---` on its own line, with a blank line above and below.
 
 - 5–8 steps per lesson. A step should fit on about one phone screen, plus a visual.
-- Each step starts with `## Heading`. Put exactly one word or short phrase in `*italics*`: it renders as a lime serif accent. Example: `## Why rules *break*`.
+- Each step starts with `## Heading`. Put exactly one word or short phrase in `*italics*`: it renders as a magenta serif accent. Example: `## Why rules *break*`.
 - Every lesson has at least one interactive visual, at least one `<Quiz>` or `<Predict>`, and ends with a `<Recap>`.
 - Most lessons from chapter 2 onward should include at least one runnable Python cell.
 - Last line of a lesson: one sentence pointing at what's next.
@@ -56,7 +56,7 @@ Everything below is available in any lesson without importing.
 ### Explanation
 
 ```mdx
-<KeyIdea>The one sentence to remember. *Italic* text becomes the lime accent.</KeyIdea>
+<KeyIdea>The one sentence to remember. *Italic* text becomes the magenta accent.</KeyIdea>
 
 <Callout kind="tip">…</Callout>   kind: note | tip | warn | try   (optional title="…")
 

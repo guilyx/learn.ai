@@ -1,0 +1,197 @@
+## A network is one big *formula*
+
+In chapter 5 you trained a network and watched it learn. Each step of training needed the **slope** of the loss for every weight: which way to turn each knob, and how hard.
+
+How do you get those slopes? One way is to nudge each weight a tiny bit, re-run the network, and see how much the loss moves. That works. But a network with a million weights would need a million re-runs for one training step. Modern language models have billions of weights.
+
+There is a much faster way, called **backpropagation**. It finds the slope for every weight at once, for roughly the cost of running the network two or three times. This chapter builds it from scratch.
+
+It starts with a simple observation: however big a network is, it only ever does small things. Multiply. Add. Squash. Each one is easy on its own.
+
+---
+
+## One neuron, five *tiny* steps
+
+Here is the smallest example that has everything we need: one neuron with one input, and its loss.
+
+- The neuron multiplies its input $x$ by a weight $w$, adds a bias $b$, and squashes the result with **tanh**, a function that bends any number into the range −1 to 1. Its output $a$ is the prediction.
+- The loss compares the prediction with the target $y$ and squares the difference.
+
+Written as one formula:
+
+$$
+L = \big(\tanh(w \cdot x + b) - y\big)^2
+$$
+
+In words: multiply, add, squash, subtract the target, square. Written as five steps, each doing exactly one thing:
+
+```python run title="The neuron, one step at a time"
+import math
+
+x, w, b, y = 2.0, 0.5, -0.5, 1.0
+
+p = w * x          # multiply
+z = p + b          # add the bias
+a = math.tanh(z)   # squash: the prediction
+e = a - y          # how far off
+L = e ** 2         # square: the loss
+
+for name, value in [("p", p), ("z", z), ("a", a), ("e", e), ("L", L)]:
+    print(f"{name} = {value:.3f}")
+```
+
+We want the prediction to be 1. It came out as 0.462, so the loss is 0.289. Training means changing $w$ and $b$ to shrink that number.
+
+<Predict
+  question="tanh never goes above 1 or below −1. With the target y = 1, what is the biggest loss this neuron could ever get close to?"
+  min={0}
+  max={8}
+  step={0.5}
+  answer={4}
+  explain="The prediction a is stuck between −1 and 1, so the error a − 1 is between −2 and 0. The worst case is an error near −2, and (−2)² = 4. The loss can creep towards 4 but never reach it."
+/>
+
+---
+
+## Draw it as a *graph*
+
+Each step takes some numbers in and passes one number on. Draw every number as a circle, and draw an arrow wherever one number feeds into the next step. You get a **computational graph**.
+
+<ForwardPassGraph />
+
+Press **Run forward pass** and watch the numbers flow left to right. Then tap any circle: the formula at the top lights up the part that circle has computed. Change the sliders and see every value downstream update.
+
+A few names for what you are looking at:
+
+- **Leaves** are the numbers you start with: the input $x$, the target $y$, and the knobs $w$ and $b$.
+- **Nodes** are the steps. Each one applies one small operation to the values its arrows bring in.
+- The last node is the loss. Everything flows towards it.
+- Running the graph from the leaves to the loss is the **forward pass**.
+
+<KeyIdea>
+Any calculation, however big, can be drawn as a graph of *tiny steps*. A neural network is a very large graph made of the same few kinds of step.
+</KeyIdea>
+
+<Analogy title="A recipe card">
+A recipe for bread says: mix flour and water, add yeast, knead, wait, bake. Each step uses the results of earlier steps, and you can't bake before you mix. A computational graph is a recipe for a number. The leaves are the ingredients and the loss is the loaf.
+</Analogy>
+
+<UnderTheHood title="Frameworks build this graph for you">
+In PyTorch you write ordinary maths, and the library records each operation as it happens. Every result remembers which operation made it, in a field called `grad_fn`:
+
+```python
+import torch
+
+x = torch.tensor(2.0)
+w = torch.tensor(0.5, requires_grad=True)
+b = torch.tensor(-0.5, requires_grad=True)
+L = (torch.tanh(w * x + b) - 1.0) ** 2
+
+print(L)          # tensor(0.2893, grad_fn=<PowBackward0>)
+print(L.grad_fn)  # the "square" node; it links back to SubBackward0, TanhBackward0, ...
+```
+
+This is called a **dynamic** graph, or define-by-run: the graph is rebuilt every time the code runs, so ordinary `if` statements and loops work. That code can't run here (no PyTorch in the browser), but you'll build the same machinery yourself in this chapter's project.
+</UnderTheHood>
+
+---
+
+## Some values are used *twice*
+
+In our neuron each value feeds exactly one later step, so the graph is almost a straight line. Real networks aren't like that. One input feeds every neuron in the next layer. One weight can be used in many places.
+
+<Quiz
+  question="Draw the graph for `f = (a + b) * (b + c)`. How many arrows leave the leaf `b`?"
+  options={["One", "Two", "Three", "None: b is not a node"]}
+  answer={1}
+  feedback={[
+    "Look again: b appears in both brackets. Each use needs its own arrow.",
+    null,
+    "There are two additions and one multiplication, but b only feeds the two additions.",
+    "Leaves are nodes too. They don't compute anything themselves.",
+  ]}
+  explain="b feeds both additions, so two arrows leave it. When a value is used in two places, a change to it reaches the output along two paths. Keep that in mind: it matters a lot two lessons from now."
+/>
+
+This is why it's a graph, and not a chain. Arrows can split and join. The one rule is that they never loop back: you must always be able to compute a node after all of its inputs.
+
+<DeepDive title="DAGs and topological order">
+A computational graph is a **directed acyclic graph** (DAG). Any ordering of its nodes in which every node comes after all of its inputs is a **topological order**. The forward pass evaluates nodes in such an order. There is usually more than one: in our graph, $b$ can be read before or after $p = w \cdot x$ is computed.
+
+How big each node is, is a choice. We made tanh one node. You could break it into $\exp$, subtraction, addition and division ($\tanh z = \frac{e^{z} - e^{-z}}{e^{z} + e^{-z}}$), and everything in this chapter still works. Bigger nodes mean fewer steps, but each node must know its own derivative. Libraries pick chunky nodes (a whole matrix multiply, a whole softmax) because their derivatives are well known and fast.
+
+Loops in code, such as a recurrent network processing a sentence word by word, don't break this. The loop is unrolled: each pass through the loop adds fresh nodes, so the graph stays acyclic.
+</DeepDive>
+
+---
+
+## Your turn: a *forward pass*
+
+Write the forward pass as a function. Return every in-between value, not only the loss. The next lessons need all of them.
+
+```python exercise title="forward(x, w, b, y)" hint="Copy the five lines from the first cell, then return a dict like {'p': p, 'z': z, 'a': a, 'e': e, 'L': L}."
+import math
+
+def forward(x, w, b, y):
+    # compute p, z, a, e and L, in that order
+    # return them in a dict, e.g. {"p": ..., "z": ..., ...}
+    ...
+```
+
+```python tests
+_v = forward(2.0, 0.5, -0.5, 1.0)
+assert isinstance(_v, dict), "forward should return a dict"
+assert set(_v) >= {"p", "z", "a", "e", "L"}, "the dict needs the keys p, z, a, e and L"
+assert abs(_v["z"] - 0.5) < 1e-9, "z = w·x + b should be 0.5 for these inputs"
+assert abs(_v["a"] - math.tanh(0.5)) < 1e-9, "a should be tanh(z)"
+assert abs(_v["L"] - 0.2893) < 1e-4, f"L should be about 0.289, got {_v['L']:.4f}"
+assert abs(forward(-1.0, 2.0, 0.0, 0.0)["L"] - math.tanh(-2.0) ** 2) < 1e-9, "check it works for other inputs too"
+```
+
+```python solution
+import math
+
+def forward(x, w, b, y):
+    p = w * x
+    z = p + b
+    a = math.tanh(z)
+    e = a - y
+    L = e ** 2
+    return {"p": p, "z": z, "a": a, "e": e, "L": L}
+```
+
+Now use it to try a few weights by hand:
+
+```python run title="Which weight is better?"
+for w_try in [0.0, 0.5, 1.0, 1.5, 2.0]:
+    print(f"w = {w_try:.1f}  →  loss {forward(2.0, w_try, -0.5, 1.0)['L']:.3f}")
+```
+
+Bigger $w$ lowers the loss here. But trying values like this is guessing, and it gets hopeless with more than a couple of knobs. Next lesson, the graph tells us the direction directly.
+
+---
+
+## Every step knows its own *slope*
+
+Here's why the graph matters. To find how the loss responds to $w$, you'd normally need to think about the whole formula at once. With the graph, each node only has to answer a small local question: *if my input moves a little, how much does my output move?*
+
+| Step | What it does | If its input moves by a little, its output moves by |
+| --- | --- | --- |
+| $p = w \cdot x$ | multiply | $x$ times as much (for a nudge to $w$) |
+| $z = p + b$ | add | the same amount |
+| $a = \tanh z$ | squash | $1 - a^2$ times as much |
+| $e = a - y$ | subtract | the same amount |
+| $L = e^2$ | square | $2e$ times as much |
+
+These are **local slopes**. Each one is a tiny, easy formula, and each uses only numbers the node already has from the forward pass. Next lesson shows how to chain them into the one slope we care about.
+
+<Recap>
+
+- A **computational graph** breaks a calculation into tiny steps (nodes) joined by arrows.
+- **Leaves** are inputs and knobs. The forward pass computes every node in order, ending at the loss.
+- Values can feed several later steps, so it's a graph, not a chain.
+- Each node only needs to know its own **local slope**, which is cheap to compute.
+
+</Recap>
+
+Next: the chain rule, which turns a row of local slopes into the slope of the loss.

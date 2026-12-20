@@ -1,0 +1,370 @@
+## Project: Build an *edge detector*
+
+<Brief
+  goal="Write 2D convolution in NumPy and use it to build an edge detector that copes with noise."
+  time="25 min"
+  skills={["NumPy arrays", "Convolution", "Sobel kernels", "Gaussian blur", "Pooling"]}
+>
+
+Edge detection was one of the first things computer vision learned to do, long before neural networks, and it's what the first layer of a trained CNN ends up doing anyway. You'll build one from parts: draw a test image, write convolution, apply the classic Sobel kernels, fix the noise problem with a blur, and pool the result.
+
+</Brief>
+
+The cells share memory, like a notebook. Run them in order.
+
+```python setup
+import numpy as np
+import matplotlib.pyplot as plt
+import time
+
+def show(images, titles, cmap="gray"):
+    fig, axes = plt.subplots(1, len(images), figsize=(3.2 * len(images), 3.3))
+    for ax, im, t in zip(np.atleast_1d(axes), images, titles):
+        ax.imshow(im, cmap=cmap)
+        ax.set_title(t)
+        ax.axis("off")
+    plt.show()
+
+def smiley(n=16):
+    sub = (np.arange(4) + 0.5) / 4
+    t = ((np.arange(n)[:, None] + sub) / n * 2 - 1).ravel()
+    y, x = np.meshgrid(t, t, indexing="ij")
+    d2 = x**2 + y**2
+    ring = (d2 >= 0.5184) & (d2 <= 0.8464)
+    eyes = ((x + 0.33)**2 + (y + 0.25)**2 <= 0.0225) | ((x - 0.33)**2 + (y + 0.25)**2 <= 0.0225)
+    dm2 = x**2 + (y - 0.02)**2
+    mouth = (dm2 >= 0.119025) & (dm2 <= 0.245025) & (y > 0.2)
+    hits = (ring | eyes | mouth).reshape(n, 4, n, 4).sum(axis=(1, 3))
+    return np.round(hits * 255 / 16).astype(np.uint8)
+```
+
+---
+
+<Milestone n={1} title="Draw a test scene" />
+
+To test an edge detector you want an image where you know exactly where the edges are. So draw one with NumPy. Pixels are 0–1 floats here: 0 is black, 1 is white.
+
+A rectangle is one slice: `img[8:26, 8:30] = 1.0`. A disc needs a test per pixel: is it closer to the centre than the radius? `np.ogrid` gives you the row and column numbers as arrays you can do maths with.
+
+```python exercise title="draw_disc(img, row, col, radius, value)" hint="rr, cc = np.ogrid[:img.shape[0], :img.shape[1]] gives a column of row numbers and a row of column numbers. The mask (rr - row)**2 + (cc - col)**2 < radius**2 is True inside the disc. Then img[mask] = value."
+def draw_disc(img, row, col, radius, value):
+    # set every pixel closer than `radius` to (row, col) to `value`
+    # change img in place, and also return it
+    ...
+```
+
+```python tests
+_img = draw_disc(np.zeros((9, 9)), 4, 4, 2, 0.5)
+assert _img is not None, "return the image at the end"
+assert _img[4, 4] == 0.5, "the centre pixel should be filled"
+assert _img[4, 5] == 0.5 and _img[3, 3] == 0.5, "pixels within the radius should be filled"
+assert _img[4, 6] == 0 and _img[0, 0] == 0, "pixels at or beyond the radius should stay 0"
+assert _img.sum() == 0.5 * 9, f"a radius-2 disc should cover 9 pixels, got {int(_img.sum() / 0.5)}"
+```
+
+```python solution
+def draw_disc(img, row, col, radius, value):
+    rr, cc = np.ogrid[:img.shape[0], :img.shape[1]]
+    img[(rr - row) ** 2 + (cc - col) ** 2 < radius ** 2] = value
+    return img
+```
+
+```python run title="The test scene"
+def make_scene():
+    img = np.zeros((64, 64))
+    img[8:26, 8:30] = 1.0                                   # bright rectangle
+    draw_disc(img, 44, 44, 12, 0.7)                         # light grey disc
+    rr, cc = np.mgrid[0:64, 0:64]
+    img[(rr >= 36) & (rr < 58) & (cc >= 6) & (cc - 6 <= rr - 36)] = 0.4   # dim triangle
+    return img
+
+scene = make_scene()
+show([scene], ["scene: 64 × 64"])
+```
+
+Three shapes at three brightness levels, so some edges are strong and some are faint.
+
+---
+
+<Milestone n={2} title="Convolution in NumPy" />
+
+Write a general `conv2d` for any kernel size, with "valid" padding: the window always stays inside the image, so the output is $(H - k_h + 1) \times (W - k_w + 1)$. As in the lessons, this is the deep-learning version: no kernel flip.
+
+```python exercise title="conv2d(img, kernel)" hint="out = np.zeros((H - kh + 1, W - kw + 1)). Loop r over the output rows and c over the columns: out[r, c] = np.sum(img[r:r + kh, c:c + kw] * kernel)."
+def conv2d(img, kernel):
+    # valid convolution (cross-correlation), stride 1, any kernel shape
+    ...
+```
+
+```python tests
+_img = np.arange(25, dtype=float).reshape(5, 5)
+_out = conv2d(_img, np.ones((3, 3)))
+assert _out.shape == (3, 3), f"a 5×5 image and a 3×3 kernel should give 3×3, got {_out.shape}"
+assert _out[0, 0] == 54 and _out[2, 2] == 162, "each output should be the sum of the 3×3 patch times the kernel"
+_k = np.array([[0, 0], [0, 1.0]])
+assert np.array_equal(conv2d(_img, _k), _img[1:, 1:]), "a 2×2 kernel with a 1 in the bottom-right should return the image shifted (check kernels that aren't 3×3)"
+_v = np.array([[-1, 0, 1]] * 3, dtype=float)
+assert conv2d(scene, _v)[10, 6] == 3.0, "the vertical-edge kernel should give 3 on the rectangle's left edge (row 10, col 6)"
+```
+
+```python solution
+def conv2d(img, kernel):
+    kh, kw = kernel.shape
+    out = np.zeros((img.shape[0] - kh + 1, img.shape[1] - kw + 1))
+    for r in range(out.shape[0]):
+        for c in range(out.shape[1]):
+            out[r, c] = np.sum(img[r:r + kh, c:c + kw] * kernel)
+    return out
+```
+
+Your version loops over every output position: 3,844 of them for this image. There's a neater way. Loop over the 9 kernel weights instead, and for each one add a whole shifted copy of the image, multiplied by that weight. Same sums, nine big NumPy operations instead of thousands of small ones:
+
+```python run title="A faster conv2d"
+def conv2d_fast(img, kernel):
+    kh, kw = kernel.shape
+    h, w = img.shape[0] - kh + 1, img.shape[1] - kw + 1
+    out = np.zeros((h, w))
+    for i in range(kh):
+        for j in range(kw):
+            out += kernel[i, j] * img[i:i + h, j:j + w]
+    return out
+
+k = np.random.default_rng(1).normal(size=(3, 3))
+print("same answers:", np.allclose(conv2d(scene, k), conv2d_fast(scene, k)))
+
+for f in (conv2d, conv2d_fast):
+    t = time.perf_counter()
+    for _ in range(5):
+        f(scene, k)
+    print(f"{f.__name__:12s} {(time.perf_counter() - t) / 5 * 1000:7.2f} ms per image")
+
+conv2d = conv2d_fast     # use the fast one from here on
+```
+
+---
+
+<Milestone n={3} title="Sobel edges" />
+
+The **Sobel** kernels (1968) are the classic edge detectors. They're the edge kernels from the lesson with the middle row weighted double, which makes them a little less sensitive to noise:
+
+$$
+S_x = \begin{bmatrix} -1 & 0 & 1 \\ -2 & 0 & 2 \\ -1 & 0 & 1 \end{bmatrix}
+\qquad
+S_y = S_x^{\top} = \begin{bmatrix} -1 & -2 & -1 \\ 0 & 0 & 0 \\ 1 & 2 & 1 \end{bmatrix}
+$$
+
+$S_x$ measures how fast brightness changes going right ($g_x$), and $S_y$ going down ($g_y$). An edge at an angle shows up in both. Combine them into one **edge strength** that doesn't care about direction, the length of the arrow $(g_x, g_y)$:
+
+$$
+\text{strength} = \sqrt{g_x^2 + g_y^2}
+$$
+
+```python exercise title="edge_strength(img)" hint="gx = conv2d(img, SOBEL_X), gy = conv2d(img, SOBEL_Y), then return np.sqrt(gx**2 + gy**2)."
+SOBEL_X = np.array([[-1, 0, 1], [-2, 0, 2], [-1, 0, 1]], dtype=float)
+SOBEL_Y = SOBEL_X.T
+
+def edge_strength(img):
+    # convolve with both Sobel kernels and combine them
+    ...
+```
+
+```python tests
+_s = edge_strength(scene)
+assert _s.shape == (62, 62), f"a 64×64 image should give a 62×62 map, got {_s.shape}"
+assert abs(_s[15, 6] - 4.0) < 1e-9, f"on the rectangle's left edge (row 15, col 6) the strength should be 4, got {_s[15, 6]}"
+assert _s[15, 18] == 0, "inside the flat rectangle the strength should be 0"
+assert np.all(_s >= 0), "strength is a length, so it can't be negative"
+```
+
+```python solution
+SOBEL_X = np.array([[-1, 0, 1], [-2, 0, 2], [-1, 0, 1]], dtype=float)
+SOBEL_Y = SOBEL_X.T
+
+def edge_strength(img):
+    gx = conv2d(img, SOBEL_X)
+    gy = conv2d(img, SOBEL_Y)
+    return np.sqrt(gx ** 2 + gy ** 2)
+```
+
+```python run title="Look at the edges"
+gx, gy = conv2d(scene, SOBEL_X), conv2d(scene, SOBEL_Y)
+fig, axes = plt.subplots(1, 3, figsize=(9.6, 3.3))
+m = np.abs(gx).max()
+axes[0].imshow(gx, cmap="RdBu_r", vmin=-m, vmax=m)
+axes[0].set_title("gx (left-right change)")
+axes[1].imshow(gy, cmap="RdBu_r", vmin=-m, vmax=m)
+axes[1].set_title("gy (up-down change)")
+axes[2].imshow(edge_strength(scene), cmap="gray")
+axes[2].set_title("edge strength")
+for ax in axes:
+    ax.axis("off")
+plt.show()
+```
+
+$g_x$ sees only the vertical sides, $g_y$ only the horizontal ones, and the strength map outlines everything. The triangle's outline is fainter because the triangle is dim: a smaller jump in brightness makes a weaker edge.
+
+---
+
+<Milestone n={4} title="Noise, and the blur that fixes it" />
+
+Real photos are grainy. Add some noise and the edge detector starts finding "edges" everywhere, because every speckle is a sudden change in brightness:
+
+```python run title="Add noise"
+rng = np.random.default_rng(0)
+noisy = np.clip(scene + rng.normal(0, 0.2, scene.shape), 0, 1)
+show([noisy, edge_strength(noisy)], ["noisy scene", "edges of the noisy scene"])
+```
+
+The fix is to blur first. A **Gaussian** kernel is a smooth hill: big weights in the middle, fading towards the edges, all adding up to 1. Each weight follows the bell curve
+
+$$
+G(i, j) \propto e^{-(i^2 + j^2) / 2\sigma^2}
+$$
+
+where $(i, j)$ is the offset from the kernel's centre and $\sigma$ sets how wide the hill is. Averaging nearby pixels this way cancels out speckles but keeps large shapes.
+
+```python exercise title="gaussian_kernel(size, sigma)" hint="offsets = np.arange(size) - (size - 1) / 2 gives -2..2 for size 5. Build g = np.exp(-(offsets[:, None]**2 + offsets[None, :]**2) / (2 * sigma**2)), then divide by g.sum()."
+def gaussian_kernel(size=5, sigma=1.0):
+    # a size × size kernel shaped like a bell curve around the centre
+    # normalise it so the weights add up to 1
+    ...
+```
+
+```python tests
+_g = gaussian_kernel(5, 1.0)
+assert _g.shape == (5, 5), "a size-5 kernel should be 5 × 5"
+assert abs(_g.sum() - 1) < 1e-9, f"the weights should add up to 1, got {_g.sum():.4f}"
+assert _g[2, 2] == _g.max(), "the centre should have the biggest weight"
+assert np.allclose(_g, _g.T) and np.allclose(_g, _g[::-1, ::-1]), "the kernel should be symmetric"
+assert abs(_g[2, 2] - 0.1621) < 1e-3, f"with sigma = 1 the centre weight should be about 0.162, got {_g[2, 2]:.4f}"
+assert gaussian_kernel(5, 3.0)[2, 2] < _g[2, 2], "a bigger sigma should spread the weight out (smaller centre)"
+```
+
+```python solution
+def gaussian_kernel(size=5, sigma=1.0):
+    offsets = np.arange(size) - (size - 1) / 2
+    g = np.exp(-(offsets[:, None] ** 2 + offsets[None, :] ** 2) / (2 * sigma ** 2))
+    return g / g.sum()
+```
+
+```python run title="Blur, then find edges"
+blurred = conv2d(noisy, gaussian_kernel(5, 1.0))
+show([edge_strength(noisy), edge_strength(blurred)], ["edges, no blur", "blur first, then edges"])
+```
+
+The outlines survive and most of the speckle is gone. Blurring then finding edges is such a common pair that classic detectors like Canny (1986) are built around it.
+
+---
+
+<Milestone n={5} title="Pool it" />
+
+Finally, shrink the edge map with pooling, the way a CNN does between layers. Write one function that can do max or average pooling.
+
+```python exercise title="pool(x, size, how)" hint="h, w = x.shape[0] // size, x.shape[1] // size; blocks = x[:h*size, :w*size].reshape(h, size, w, size). Then blocks.max(axis=(1, 3)) or blocks.mean(axis=(1, 3))."
+def pool(x, size=2, how="max"):
+    # split x into size × size blocks (drop leftover rows/columns)
+    # return each block's max (how="max") or mean (how="mean")
+    ...
+```
+
+```python tests
+_x = np.array([[1.0, 2, 0, 4], [3, 6, 1, 1], [0, 0, 8, 0], [5, 3, 0, 0]])
+assert np.array_equal(pool(_x, 2), [[6, 4], [5, 8]]), f"max pooling should give [[6, 4], [5, 8]], got {pool(_x, 2).tolist()}"
+assert np.allclose(pool(_x, 2, how="mean"), [[3, 1.5], [2, 2]]), f"mean pooling should give [[3, 1.5], [2, 2]], got {pool(_x, 2, how='mean').tolist()}"
+assert pool(np.ones((7, 7)), 2).shape == (3, 3), "a 7 × 7 map should pool to 3 × 3"
+```
+
+```python solution
+def pool(x, size=2, how="max"):
+    h, w = x.shape[0] // size, x.shape[1] // size
+    blocks = x[:h * size, :w * size].reshape(h, size, w, size)
+    return blocks.max(axis=(1, 3)) if how == "max" else blocks.mean(axis=(1, 3))
+```
+
+Why not shrink by keeping every other pixel, `x[::2, ::2]`? Because thin features can fall between the pixels you keep:
+
+```python run title="Skipping pixels vs pooling"
+line = np.zeros((8, 8))
+line[3, :] = 1.0                      # a one-pixel-thin line on row 3
+print("every other pixel keeps", int(line[::2, ::2].sum()), "line pixels")
+print("max pooling keeps     ", int(pool(line, 2).sum()), "line pixels")
+```
+
+Row 3 is odd, so skipping pixels throws the whole line away. Max pooling keeps it in every block it passes through.
+
+---
+
+<Milestone n={6} title="The whole detector" />
+
+Put the pieces in order: blur, edge strength, scale so the strongest edge is 1, keep anything above a threshold, then max-pool.
+
+```python exercise title="detect_edges(img, sigma, threshold)" hint="s = edge_strength(conv2d(img, gaussian_kernel(5, sigma))); s = s / s.max(); edges = (s > threshold).astype(float); return pool(edges, 2)."
+def detect_edges(img, sigma=1.0, threshold=0.25):
+    # 1. blur with a 5 × 5 Gaussian
+    # 2. Sobel edge strength
+    # 3. divide by the maximum, so values are 0..1
+    # 4. 1.0 where above threshold, else 0.0
+    # 5. 2 × 2 max pooling
+    ...
+```
+
+```python tests
+_d = detect_edges(scene)
+assert _d.shape == (29, 29), f"64 → 60 after the blur → 58 after Sobel → 29 after pooling; got {_d.shape}"
+assert set(np.unique(_d)) <= {0.0, 1.0}, "the output should contain only 0s and 1s"
+assert _d[2, 7] == 1, "the rectangle's top edge should be detected"
+assert _d[6, 7] == 0, "the middle of the rectangle is flat, so no edge there"
+assert 0.2 < _d.mean() < 0.4, f"about 30% of cells should be edges for the clean scene, got {_d.mean():.0%}"
+```
+
+```python solution
+def detect_edges(img, sigma=1.0, threshold=0.25):
+    s = edge_strength(conv2d(img, gaussian_kernel(5, sigma)))
+    s = s / s.max()
+    edges = (s > threshold).astype(float)
+    return pool(edges, 2)
+```
+
+```python run title="Run it on everything"
+clean_result = detect_edges(scene)
+noisy_result = detect_edges(noisy)
+face = smiley(64) / 255
+
+def no_blur(img, threshold=0.25):
+    s = edge_strength(img)
+    return pool((s / s.max() > threshold).astype(float), 2)
+
+print(f"noisy vs clean, with the blur:    {np.mean(noisy_result == clean_result):.0%} of cells agree")
+print(f"noisy vs clean, without the blur: {np.mean(no_blur(noisy) == no_blur(scene)):.0%} of cells agree")
+show([clean_result, noisy_result, face, detect_edges(face)],
+     ["clean scene", "noisy scene", "smiley(64)", "smiley edges"])
+```
+
+With the blur, the detector's answer on the noisy scene matches its answer on the clean one in 95% of cells. Without it, only 78%.
+
+---
+
+## You built an *edge detector*
+
+From an empty array, you drew a scene, wrote convolution twice (clear and fast), applied the Sobel kernels, fixed noise with a Gaussian blur and pooled the result: the same steps as the first layers of a convolutional network, except that a CNN learns its kernels instead of being given them.
+
+<Recap>
+
+- `draw_disc` and slicing build test images where you know the right answer.
+- `conv2d` is a multiply-and-sum at every window position; looping over kernel weights instead of positions makes it fast.
+- Sobel $g_x$ and $g_y$ find changes in each direction; $\sqrt{g_x^2 + g_y^2}$ is the edge strength.
+- Blurring before differentiating stops noise from looking like edges.
+- Max pooling shrinks a map without losing thin features.
+
+</Recap>
+
+<Stretch>
+
+- **Edge direction.** `np.arctan2(gy, gx)` gives each edge's angle. Show it with `cmap="hsv"` and check the disc's outline runs through every colour.
+- **Thinner edges.** Keep a pixel only if its strength beats both neighbours across the edge (along the gradient direction). This "non-maximum suppression" is the heart of the Canny detector.
+- **A colour scene.** Make a 64 × 64 × 3 image and run the detector on each channel. Where does an edge show up in one channel but not the others?
+- **Sigma and threshold.** Try `sigma` from 0.5 to 3 on the noisy scene. When does blurring start erasing real edges?
+
+</Stretch>
+
+Next chapter: words. Text needs numbers too, and the trick is to turn meaning into geometry.

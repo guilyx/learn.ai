@@ -1,0 +1,147 @@
+```python setup
+import numpy as np
+
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+# The trained 2 → 2 → 1 network from the visual (XOR data)
+W1 = np.array([[2.631, 2.259],
+               [2.469, 2.536]])      # one row per hidden unit
+b1 = np.array([1.635, -1.387])
+v = np.array([4.172, -4.127])        # output weights
+c = -4.093                           # output bias
+```
+
+## Two ways to see a *network*
+
+You've seen one way to think about a hidden layer: each hidden neuron draws a line, and the output neuron combines the lines. That's true, and useful for small networks.
+
+There's a second view that scales much better. Forget the lines. Think of the hidden layer as **moving the data**: every point gets new coordinates, the outputs of the hidden neurons. Then the output neuron, which can only draw one straight line, draws it in that new space.
+
+The question becomes: can the hidden layer move the points so that a straight line is enough?
+
+---
+
+## Watch space *bend*
+
+Below is a real network, trained on XOR-shaped data. It has two inputs, a hidden layer of two tanh neurons, and one sigmoid output. With two hidden neurons, the new space is 2D too, so you can watch every point travel there.
+
+Press **Play**, or drag the slider slowly.
+
+<SpaceFolding />
+
+At the start you see the data in its own coordinates, $(x_1, x_2)$. The background shows the network's prediction, and the curved line is where it switches class. By the end, each point sits at $(h_1, h_2)$, the outputs of the two hidden neurons. The decision boundary is now a straight line.
+
+<KeyIdea>
+A hidden layer moves the data until a *straight line* can separate it. Bent back into the original space, that straight line is the network's curved boundary.
+</KeyIdea>
+
+---
+
+## Three *moves*
+
+The move from input space to hidden space happens in three stages. The slider you just used plays them in order.
+
+1. **Weights: stretch and turn.** Multiplying by the weight matrix rotates, stretches and skews the plane. Straight grid lines stay straight. Here it also squashes the plane almost flat, so the two class B clusters, which started in opposite corners, end up in the middle of a thin strip.
+2. **Bias: shift.** Adding the bias slides everything over. Still nothing bends.
+3. **Activation: squash.** Tanh pulls every coordinate into the range −1 to 1, gently near 0 and hard far away. Grid lines bend, and the long strip is bent into an L. The class B points gather at the corner of the L, and the class A points at its two ends.
+
+Only the third move is non-linear. The first two could be undone by another linear layer, and a linear layer can't make a line-shaped problem out of a curve-shaped one. The bend does the real work.
+
+<Quiz
+  question="Which stage of a hidden layer can turn data that no straight line separates into data that one can?"
+  options={[
+    "Multiplying by the weights",
+    "Adding the bias",
+    "Applying the activation function",
+    "None of them: you need more data",
+  ]}
+  answer={2}
+  feedback={[
+    "The weights can rotate, stretch and flatten, but straight lines stay straight. If no line separated the classes before, no line will after a linear map alone, because you could pull that line back.",
+    "Shifting everything moves the problem around without changing its shape.",
+    null,
+    "The same data becomes separable in the hidden space, so the data is fine.",
+  ]}
+  explain="Stretching, turning and shifting are all linear: a line in the new space is a line in the old one. Only the activation bends space, so only it can make the impossible possible. Strictly, the weights help too, by choosing which directions get bent."
+/>
+
+---
+
+## Hidden units are *features*
+
+The two dashed lines in the folding visual were the hidden neurons. Each is a neuron with its own straight line, as in the last lesson. Along that line its output is 0. In hidden space, those two lines become the axes, $h_1 = 0$ and $h_2 = 0$.
+
+So each hidden coordinate is a **feature** the network invented: "how far, and on which side, of my line is this point?" Here are the four XOR cluster centres in both spaces.
+
+```python run title="From input space to hidden space"
+centres = np.array([[-0.55, -0.55], [0.55, -0.55], [0.55, 0.55], [-0.55, 0.55]])
+labels = [0, 1, 0, 1]
+
+H = np.tanh(centres @ W1.T + b1)          # the hidden layer
+p = sigmoid(H @ v + c)                    # the output neuron: one straight line in h-space
+
+for x, h, y, prob in zip(centres, H, labels, p):
+    print(f"x = {x}  →  h = {h.round(2)}   class {y}   P(class B) = {prob:.3f}")
+```
+
+The two class B clusters started on opposite corners. In hidden space they land on almost the same spot, near $(0.9, -0.9)$. The class A clusters end up far away on either side. One straight line now does the job.
+
+<UnderTheHood title="The whole forward pass">
+For a batch of points stored as rows of $X$, one hidden layer and a sigmoid output is
+
+$$
+H = \tanh(XW_1^\top + \mathbf{b}_1), \qquad \mathbf{p} = \sigma(H\mathbf{v} + c)
+$$
+
+The first equation is the move to hidden space. The second is logistic regression, run on the hidden features instead of the raw inputs. A neural network classifier is a feature-learner with logistic regression bolted on top, and both parts are trained together.
+</UnderTheHood>
+
+---
+
+## When two units aren't *enough*
+
+Here's the same kind of network, two tanh hidden units, trained on a disc of class A points inside a ring of class B. Play it through.
+
+<SpaceFolding dataset="ring" datasets={false} />
+
+However you squash, stretch or fold a flat sheet, a dot inside a loop stays inside it, unless you tear the sheet. Two tanh units can't tear. The network in the visual reaches 89%, and some points always end up on the wrong side.
+
+Give the network a third hidden unit, and the hidden space becomes 3D. In 3D you can lift the disc up out of the ring, the way you could lift a coin off a table through the middle of a rubber band. Then a flat plane slides between them. In the next lesson's playground, one hidden layer with three units gets about 99% on the ring.
+
+<Quiz
+  question="A network with two tanh hidden units scores 89% on the ring. What's the most direct fix?"
+  options={[
+    "Train for much longer",
+    "Use a smaller learning rate",
+    "Add a third hidden unit",
+    "Swap the sigmoid output for a step function",
+  ]}
+  answer={2}
+  feedback={[
+    "The network has already found the best it can do with a 2D hidden space. More training won't change its shape.",
+    "The learning rate affects how you reach the best solution, not how good the best solution can be.",
+    null,
+    "The output neuron draws a straight line in hidden space either way. The problem is the hidden space.",
+  ]}
+  explain="This is a capacity problem, not a training problem. With three hidden units the data gets a third dimension, the disc can be lifted clear of the ring, and a flat cut separates them."
+/>
+
+<DeepDive title="Topology, width and depth">
+A tanh layer with an invertible weight matrix is a continuous, invertible map with a continuous inverse (onto its image): a **homeomorphism**. Homeomorphisms of the plane can't separate a disc from a ring around it, so a 2-unit layer can only fail. Chris Olah's essay "Neural Networks, Manifolds, and Topology" (2014) works through this view, including which knots need extra dimensions.
+
+How much can a network express in general? The **universal approximation theorem** (Cybenko 1989 for sigmoids, Hornik 1991 more generally) says a single hidden layer with enough units can approximate any continuous function on a bounded region as closely as you like. It says nothing about how many units "enough" is, or whether gradient descent will find them.
+
+**Depth** helps with the first problem. A ReLU network computes a piecewise linear function, and the number of linear pieces can grow exponentially with depth but only polynomially with width (Montúfar et al., 2014). Telgarsky (2016) gave functions that a deep network computes with few units but any shallow network needs exponentially many units to approximate. Each layer can fold the space produced by the one before, so folds compound.
+</DeepDive>
+
+<Recap>
+
+- A hidden layer gives every point **new coordinates**: the outputs of its neurons.
+- It moves points in three stages: **weights** (stretch, turn, flatten), **bias** (shift), **activation** (bend). Only the bend is non-linear.
+- The output neuron draws one **straight line in hidden space**, which looks curved in the original space.
+- If the hidden space is too small, some shapes can't be untangled. **More units** add dimensions. **More layers** add folds on top of folds.
+
+</Recap>
+
+Next: train a network yourself and watch the boundary take shape, live.
