@@ -3,7 +3,9 @@ import { and, eq, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { prefsOf, type EmailCategory as Category } from "@/lib/db/schema";
 import { newId } from "@/lib/auth/crypto";
-import { renderMarkdown } from "./markdown";
+import { fillVars, renderMarkdown } from "./markdown";
+import { ALL_LESSONS, type Level } from "@/content/curriculum";
+import { remainingLessons } from "@/lib/plan";
 import { sendEmail, unsubscribeUrl, type EmailCategory } from "./send";
 import { TEMPLATES, type Email, type TemplateName } from "./templates";
 
@@ -59,7 +61,47 @@ type User = typeof schema.users.$inferSelect;
 
 /** What a queued email's payload holds: the template's arguments minus the URLs added at send time. */
 export type Payload<T extends TemplateName> = Omit<Parameters<(typeof TEMPLATES)[T]>[0], "planUrl" | "unsubscribeUrl">;
-type Ctx = { origin: string; user: User | null; unsub?: string };
+type Ctx = { origin: string; user: User | null; unsub?: string; completed?: Set<string> };
+
+/**
+ * Render a campaign for one learner. Shared by the queue and the admin preview, so a preview
+ * is exactly what gets sent. Variables work in the subject, preheader and body:
+ *   {{name}} {{first_name}} {{email}} {{site}} {{next_lesson}} {{next_lesson_url}} {{progress}}
+ */
+export function campaignEmail({
+  campaign: c,
+  to,
+  origin,
+  completed = new Set<string>(),
+  unsubscribeUrl,
+}: {
+  campaign: { subject: string; preheader: string; body: string; category: string };
+  to: { email: string; name: string | null; level?: string | null };
+  origin: string;
+  completed?: Set<string>;
+  unsubscribeUrl?: string;
+}) {
+  const name = to.name?.trim() || "";
+  const next = remainingLessons(completed, (to.level as Level | null) ?? null)[0];
+  const vars = {
+    name: name || "there",
+    first_name: name.split(" ")[0] || "there",
+    email: to.email,
+    site: origin,
+    next_lesson: next?.title ?? "the next lesson",
+    next_lesson_url: next ? `${origin}${next.href}` : `${origin}/learn`,
+    progress: `${completed.size} of ${ALL_LESSONS.length}`,
+  };
+  const body = renderMarkdown(c.body, vars);
+  return TEMPLATES.campaign({
+    subject: fillVars(c.subject, vars),
+    preheader: fillVars(c.preheader, vars),
+    html: body.html,
+    text: body.text,
+    unsubscribeUrl,
+    category: c.category,
+  });
+}
 
 const campaignCache = new Map<string, typeof schema.campaigns.$inferSelect | null>();
 
@@ -87,15 +129,13 @@ async function render(row: QueueRow, ctx: Ctx): Promise<Email> {
       }
       const c = campaignCache.get(id);
       if (!c) throw new Error("Campaign not found.");
-      const name = ctx.user?.name?.trim() || "";
-      const body = renderMarkdown(c.body, {
-        name: name || "there",
-        first_name: name.split(" ")[0] || "there",
-        email: row.to,
-        site: ctx.origin,
-        ...((p as { vars?: Record<string, string> }).vars ?? {}),
+      return campaignEmail({
+        campaign: c,
+        to: { email: row.to, name: ctx.user?.name ?? null, level: ctx.user?.level },
+        origin: ctx.origin,
+        completed: ctx.completed,
+        unsubscribeUrl: ctx.unsub,
       });
-      return TEMPLATES.campaign({ subject: c.subject, preheader: c.preheader, html: body.html, text: body.text, unsubscribeUrl: ctx.unsub });
     }
     default:
       throw new Error(`Template "${row.template}" can't be queued.`);
@@ -144,12 +184,23 @@ export async function processQueue({ origin, now = new Date(), limit = 100 }: { 
   const db = await getDb();
   const out: ProcessResult = { sent: 0, skipped: 0, failed: 0, retried: 0 };
   campaignCache.clear();
-  const rows = await claim(now, limit);
+  // Claim up to "now" or the real current time, whichever is later: a tick fixes `now` when it
+  // starts, and rows it queues a moment later must still go out in the same tick.
+  const rows = await claim(new Date(Math.max(now.getTime(), Date.now())), limit);
   if (!rows.length) return out;
 
   const ids = [...new Set(rows.map((r) => r.userId).filter(Boolean))] as string[];
   const users = ids.length ? await db.select().from(schema.users).where(inArray(schema.users.id, ids)) : [];
   const byId = new Map(users.map((u) => [u.id, u]));
+  // Campaign variables like {{next_lesson}} need each recipient's progress: one query for the batch.
+  const campaignUsers = [...new Set(rows.filter((r) => r.template === "campaign" && r.userId).map((r) => r.userId!))];
+  const done = new Map<string, Set<string>>();
+  if (campaignUsers.length) {
+    for (const r of await db.select().from(schema.progress).where(inArray(schema.progress.userId, campaignUsers))) {
+      if (!done.has(r.userId)) done.set(r.userId, new Set());
+      done.get(r.userId)!.add(r.lessonId);
+    }
+  }
 
   for (const row of rows) {
     const finish = (patch: Partial<typeof schema.emailQueue.$inferInsert>) =>
@@ -178,7 +229,7 @@ export async function processQueue({ origin, now = new Date(), limit = 100 }: { 
 
     try {
       const unsub = optional && user ? unsubscribeUrl(origin, user.id, row.category as EmailCategory) : undefined;
-      const email = await render(row, { origin, user, unsub });
+      const email = await render(row, { origin, user, unsub, completed: row.userId ? done.get(row.userId) : undefined });
       const res = await sendEmail({
         to: row.to,
         userId: row.userId,

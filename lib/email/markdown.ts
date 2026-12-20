@@ -7,7 +7,8 @@ import { HEX } from "@/lib/palette";
  *
  *   paragraphs (blank line), **bold**, *italic*, [text](https://…),
  *   lines starting with "- " → bullet list, [[Button label|https://…]] → button,
- *   {{name}} {{first_name}} {{next_lesson}} {{progress}} → personalised values.
+ *   {{name}} {{first_name}} {{email}} {{site}} {{next_lesson}} {{next_lesson_url}} {{progress}}
+ *   → personalised values (filled per recipient by campaignEmail() in queue.ts).
  */
 
 const P = HEX.light;

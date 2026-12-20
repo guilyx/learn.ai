@@ -2,16 +2,22 @@ import clsx from "clsx";
 import { requireAdminPage } from "@/lib/auth/session";
 import { databaseKind } from "@/lib/db";
 import { env } from "@/lib/server/env";
+import Link from "next/link";
 import { getEnvChecks, getSystem, type EnvCheck } from "@/lib/admin/queries";
-import { fmtDateTime, fmtInt } from "@/lib/admin/format";
+import { getBacklog, getLastTick } from "@/lib/admin/email";
+import { fmtDateTime, fmtInt, timeAgo } from "@/lib/admin/format";
 import { Accent, Card, PageHeader, Pill, SectionTitle, td, th } from "@/components/admin/ui";
+import { RunScheduler } from "@/components/admin/RunScheduler";
 
 export const metadata = { title: "System" };
 
 export default async function SystemPage() {
   await requireAdminPage();
   const checks = getEnvChecks();
-  const sys = await getSystem();
+  const [sys, backlog, last] = await Promise.all([getSystem(), getBacklog(), getLastTick()]);
+  const now = Date.now();
+  // Traffic runs it at most once a minute; the daily Vercel cron is the floor. Older than a day means nothing is running it.
+  const stale = !last || now - last.at.getTime() > 26 * 60 * 60 * 1000;
   const missing = checks.filter((c) => !c.ok && c.need === "required").length;
   const m = sys.migrations;
 
@@ -74,6 +80,43 @@ export default async function SystemPage() {
         </table>
       </div>
 
+      <SectionTitle
+        right={
+          <Link href="/admin/email/queue" className="text-xs font-medium text-ink-3 transition hover:text-ink">
+            Queue →
+          </Link>
+        }
+      >
+        Email scheduler
+      </SectionTitle>
+      <Card bodyClassName="px-5 py-5">
+        <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.3fr)_repeat(4,minmax(0,1fr))]">
+          <div className="min-w-0 sm:col-span-2 lg:col-span-1">
+            <p className="text-[13px] text-ink-3">Last run</p>
+            <p className="mt-1 text-lg font-semibold tracking-tight text-ink">{last ? timeAgo(last.at, now) : "never"}</p>
+            <p className="mt-0.5 text-xs text-ink-3">
+              {last ? `${fmtDateTime(last.at)} UTC` : "No run recorded yet."}{" "}
+              {stale && (
+                <span className="text-bad">
+                  <span aria-hidden>✗ </span>Nothing has run it in the last day.
+                </span>
+              )}
+            </p>
+          </div>
+          <Backlog label="Due now" value={backlog.dueNow} />
+          <Backlog label="Later" value={backlog.later} sub={backlog.nextAt ? `next ${fmtDateTime(backlog.nextAt)}` : undefined} />
+          <Backlog label="In flight" value={backlog.counts.sending} />
+          <Backlog label="Failed" value={backlog.counts.failed} bad={backlog.counts.failed > 0} />
+        </div>
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+          <p className="max-w-xl text-xs leading-relaxed text-ink-3">
+            “Last run” is when the scheduler last took its lease: page loads (when EMAIL_TICK_ON_TRAFFIC is on) and the button here. Runs from /api/cron/tick
+            aren&apos;t recorded yet.
+          </p>
+          <RunScheduler />
+        </div>
+      </Card>
+
       <div className="mt-3 grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
         <Card title="Tables" subtitle="Row counts, right now" bodyClassName="px-0 pt-2 pb-2">
           <ul className="grid border-t border-line sm:grid-cols-2">
@@ -132,6 +175,16 @@ export default async function SystemPage() {
         </Card>
       </div>
     </>
+  );
+}
+
+function Backlog({ label, value, sub, bad }: { label: string; value: number; sub?: string; bad?: boolean }) {
+  return (
+    <div className="min-w-0">
+      <p className="text-[13px] text-ink-3">{label}</p>
+      <p className={clsx("mt-1 font-mono text-2xl font-semibold tracking-tight tabular-nums", bad ? "text-bad" : "text-ink")}>{fmtInt(value)}</p>
+      {sub && <p className="mt-0.5 truncate text-xs text-ink-3">{sub}</p>}
+    </div>
   );
 }
 

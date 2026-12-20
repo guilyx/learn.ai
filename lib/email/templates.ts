@@ -276,23 +276,37 @@ export function studyReminder({
 }
 
 /** Admin-written campaign. Body is already rendered from the safe markdown. */
+const CATEGORY_WORDS: Record<string, string> = {
+  news: "news from learn.ai",
+  progress: "progress emails",
+  plan: "plan emails",
+  reminders: "study reminders",
+  nudges: "the occasional reminder",
+};
+
 export function campaign({
   subject,
   preheader,
   html,
   text,
   unsubscribeUrl,
+  category = "news",
 }: {
   subject: string;
   preheader: string;
   html: string;
   text: string;
   unsubscribeUrl?: string;
+  category?: string;
 }): Email {
   return {
     subject,
     text: `${text}${unsubscribeUrl ? `\n\n--\nTurn off these emails: ${unsubscribeUrl}` : ""}`,
-    html: layout({ preheader: preheader || subject, body: html, footer: unsubscribeUrl ? unsubFooter(unsubscribeUrl, "news from learn.ai") : undefined }),
+    html: layout({
+      preheader: preheader || subject,
+      body: html,
+      footer: unsubscribeUrl ? unsubFooter(unsubscribeUrl, CATEGORY_WORDS[category] ?? "these emails") : undefined,
+    }),
   };
 }
 

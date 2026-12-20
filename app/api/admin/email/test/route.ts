@@ -10,10 +10,10 @@ import { sampleEmail, TEMPLATE_NAMES } from "@/lib/admin/email-samples";
 export const POST = route(async (req: Request) => {
   await assertSameOrigin();
   const { user } = await requireAdmin();
-  const { template } = await body(req, z.object({ template: z.enum(TEMPLATE_NAMES) }));
+  const { template, variant } = await body(req, z.object({ template: z.enum(TEMPLATE_NAMES), variant: z.string().max(20).optional() }));
   await rateLimit(`admin-test-email:${user.id}`, 10, 10 * 60);
 
-  const email = sampleEmail(template, await requestOrigin(), user.id);
+  const email = sampleEmail(template, await requestOrigin(), user.id, variant);
   if (!email) throw new ApiError(400, "That template has no sample data yet.");
 
   const { status, error } = await sendEmail({

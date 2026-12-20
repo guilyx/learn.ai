@@ -5,13 +5,17 @@
  *
  * Creates admin@learn.ai (role admin), ~120 learners who signed up over the last 45 days,
  * ~220 signed-out visitors, their step views and completions (with realistic drop-off),
- * passkeys, sessions and an email log. Prints a session cookie for the admin at the end.
+ * passkeys, sessions and an email log. For the email platform: study plans and time zones, one
+ * suppressed address, two sent campaigns (with delivery, open, click and bounce data), a
+ * scheduled one, a draft, and a queue with upcoming, retrying, failed and skipped emails.
+ * Prints a session cookie for the admin at the end.
  *
  * Safe to re-run: it only deletes rows it created itself (ids starting "demo_" / "demo-").
  * Stop any dev server using the same PGlite folder first (PGlite allows one process at a time).
  */
 import { createHash, randomBytes } from "node:crypto";
 import { eq, like, or } from "drizzle-orm";
+import type { Audience, StudyPlan } from "@/lib/db/schema";
 import { getDb, schema } from "@/lib/db";
 import { ALL_LESSONS, CHAPTERS, LEVELS, lessonId, type Level } from "@/content/curriculum";
 import { lessonStepTitles } from "@/lib/admin/steps";
@@ -159,6 +163,8 @@ async function main() {
   console.log(`seed-demo: seeding ${url}`);
 
   // Remove earlier demo rows only (users cascade to passkeys, sessions, progress, state, code).
+  await db.delete(schema.emailQueue).where(like(schema.emailQueue.id, "demo_%"));
+  await db.delete(schema.campaigns).where(like(schema.campaigns.id, "demo_%"));
   await db.delete(schema.events).where(or(like(schema.events.userId, "demo_%"), like(schema.events.anonId, "demo-%")));
   await db.delete(schema.emails).where(like(schema.emails.id, "demo_%"));
   await db.delete(schema.passkeys).where(like(schema.passkeys.id, "demo_pk_%"));
@@ -181,8 +187,20 @@ async function main() {
     if (at > NOW) return;
     const logged = at < resendFrom;
     const failed = !logged && chance(0.035);
+    const id = `demo_${String(++emailIds.n).padStart(5, "0")}`;
+    // Resend webhooks: nearly everything is delivered; codes get opened, other mail less often.
+    // Hash-based, so adding this didn't change the random sequence the rest of the seed uses.
+    const h = hashInt(id);
+    const sent = !logged && !failed;
+    const delivered = sent && h % 100 < 98 ? at + (2 + (h % 20)) * 1000 : null;
+    const openShare = template === "signInCode" ? 85 : template === "newSignIn" ? 30 : 45;
+    const opened = delivered && (h >> 8) % 100 < openShare ? delivered + ((h >> 4) % 240) * MIN : null;
+    const clicked = opened && template !== "signInCode" && (h >> 12) % 100 < 25 ? opened + ((h >> 6) % 300) * 1000 : null;
     emails.push({
-      id: `demo_${String(++emailIds.n).padStart(5, "0")}`,
+      id,
+      deliveredAt: delivered ? new Date(delivered) : null,
+      openedAt: opened && opened < NOW ? new Date(opened) : null,
+      clickedAt: clicked && clicked < NOW ? new Date(clicked) : null,
       userId,
       to,
       template,
@@ -357,6 +375,222 @@ async function main() {
     events.push(...j.evs);
   }
 
+  /* ───────────── email platform: plans, suppression, campaigns, the queue ───────────── */
+
+  const SITE = (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/$/, "");
+  const campaigns: (typeof schema.campaigns.$inferInsert)[] = [];
+  const queue: (typeof schema.emailQueue.$inferInsert)[] = [];
+  let qn = 0;
+  const qid = () => `demo_q_${String(++qn).padStart(5, "0")}`;
+  const eid = () => `demo_${String(++emailIds.n).padStart(5, "0")}`;
+  const learners = users.filter((u) => u.role === "learner") as (typeof schema.users.$inferInsert & { id: string; email: string; createdAt: Date; lastSeenAt: Date })[];
+  const prefsOfDemo = (u: (typeof learners)[number]) => (u.emailPrefs ?? {}) as Record<string, boolean>;
+  const lessonPayload = (i: number) => {
+    const l = ALL_LESSONS[Math.min(i, ALL_LESSONS.length - 1)];
+    return { title: l.lesson.title, chapter: `Chapter ${l.chapter.number}: ${l.chapter.title}`, minutes: l.lesson.minutes, url: `${SITE}/learn/${l.chapter.slug}/${l.lesson.slug}` };
+  };
+
+  // Time zones for most learners (the browser reports them on sign-in).
+  const ZONES = ["Europe/Paris", "America/New_York", "Asia/Tokyo", "Europe/London", "America/Los_Angeles", "Asia/Kolkata", "Africa/Lagos", "America/Sao_Paulo", "Australia/Sydney", "Europe/Berlin"];
+  for (const u of learners) if (chance(0.75)) u.timezone = pick(ZONES);
+
+  // Study plans for engaged learners seen in the last three weeks.
+  const PATTERNS = [[1, 3, 5], [1, 2, 3, 4, 5], [0, 6], [2, 4, 6], [1, 4], [1, 3, 5, 0]];
+  const withPlan = learners.filter((u) => NOW - u.lastSeenAt.getTime() < 21 * DAY && chance(0.55)).slice(0, 24);
+  for (const u of withPlan) {
+    const plan: StudyPlan = {
+      days: pick(PATTERNS),
+      minutes: pick([10, 20, 20, 30, 45]),
+      reminderTime: pick(["07:30", "12:15", "18:00", "19:00", "19:00", "20:30", null]),
+      startedAt: Math.round(between(u.createdAt.getTime(), Math.max(u.createdAt.getTime(), NOW - DAY))),
+    };
+    u.studyPlan = plan;
+    u.timezone ??= pick(ZONES);
+    u.emailPrefs = { ...prefsOfDemo(u), reminders: !chance(0.12), plan: !chance(0.1) } as typeof u.emailPrefs;
+  }
+
+  /** One sent campaign: queue rows + emails with realistic delivery, opens, clicks and bounces. */
+  const sentCampaign = (c: { id: string; name: string; subject: string; preheader: string; body: string; category: "news" | "nudges"; audience: Audience; at: number; match: (u: (typeof learners)[number]) => boolean }) => {
+    const members = learners.filter((u) => u.createdAt.getTime() < c.at && prefsOfDemo(u)[c.category] !== false && c.match(u));
+    let bounced = 0;
+    const out = { suppressed: null as null | (typeof learners)[number] };
+    members.forEach((u, i) => {
+      const sendAt = c.at + i * between(300, 900);
+      const id = qid();
+      // A couple switch the category off between launch and send; one address is dead.
+      if (i % 37 === 11) {
+        queue.push({ id, userId: u.id, to: u.email, template: "campaign", category: c.category, campaignId: c.id, status: "skipped", attempts: 1, lastError: `learner turned off ${c.category} emails`, sendAt: new Date(c.at), dedupeKey: `campaign:${c.id}:${u.id}`, createdAt: new Date(c.at), updatedAt: new Date(sendAt) });
+        u.emailPrefs = { ...prefsOfDemo(u), [c.category]: false } as typeof u.emailPrefs;
+        return;
+      }
+      if (i === 23) {
+        const e = eid();
+        emails.push({ id: e, userId: u.id, to: u.email, template: "campaign", subject: c.subject, status: "failed", error: "The recipient's mail server rejected the message.", category: c.category, campaignId: c.id, createdAt: new Date(sendAt + 15 * 60_000) });
+        queue.push({ id, userId: u.id, to: u.email, template: "campaign", category: c.category, campaignId: c.id, status: "failed", attempts: 5, lastError: "The recipient's mail server rejected the message.", sendAt: new Date(c.at), dedupeKey: `campaign:${c.id}:${u.id}`, createdAt: new Date(c.at), updatedAt: new Date(sendAt + 15 * 60_000) });
+        return;
+      }
+      const e = eid();
+      const bounce = bounced < 2 && i % 29 === 7;
+      const delivered = bounce ? null : sendAt + between(2, 25) * 1000;
+      const opened = delivered && chance(c.category === "news" ? 0.47 : 0.33) ? delivered + expo(9 * 60 * MIN) : null;
+      const clicked = opened && chance(0.24) ? opened + between(5, 600) * 1000 : null;
+      if (bounce) bounced++;
+      emails.push({
+        id: e,
+        userId: u.id,
+        to: u.email,
+        template: "campaign",
+        subject: c.subject,
+        status: "sent",
+        providerId: `demo-${randomBytes(6).toString("hex")}`,
+        category: c.category,
+        campaignId: c.id,
+        createdAt: new Date(sendAt),
+        deliveredAt: delivered && delivered < NOW ? new Date(delivered) : null,
+        openedAt: opened && opened < NOW ? new Date(opened) : null,
+        clickedAt: clicked && clicked < NOW ? new Date(clicked) : null,
+        bouncedAt: bounce ? new Date(sendAt + 4000) : null,
+      });
+      queue.push({ id, userId: u.id, to: u.email, template: "campaign", category: c.category, campaignId: c.id, status: "sent", attempts: 1, emailId: e, sendAt: new Date(c.at), dedupeKey: `campaign:${c.id}:${u.id}`, createdAt: new Date(c.at), updatedAt: new Date(sendAt) });
+      // The first hard bounce suppresses the address (what the Resend webhook does).
+      if (bounce && !out.suppressed) out.suppressed = u;
+    });
+    const last = Math.max(c.at, ...queue.filter((r) => r.campaignId === c.id).map((r) => (r.updatedAt as Date).getTime()));
+    campaigns.push({ id: c.id, name: c.name, subject: c.subject, preheader: c.preheader, body: c.body, category: c.category, audience: c.audience, status: "sent", recipients: members.length, sentAt: new Date(last), createdBy: adminId, createdAt: new Date(c.at - 2 * DAY), updatedAt: new Date(last) });
+    return out;
+  };
+
+  const ch = (n: number) => CHAPTERS[Math.min(n, CHAPTERS.length) - 1];
+  const launchAt = Date.UTC(new Date(NOW - 9 * DAY).getUTCFullYear(), new Date(NOW - 9 * DAY).getUTCMonth(), new Date(NOW - 9 * DAY).getUTCDate(), 9, 0);
+  const news = sentCampaign({
+    id: "demo_cmp_launch",
+    name: `Chapter ${ch(5).number} launch`,
+    subject: `Chapter ${ch(5).number} is live: ${ch(5).title}`,
+    preheader: ch(5).tagline,
+    body: `Hi {{first_name}},\n\nChapter ${ch(5).number}, **${ch(5).title}**, is out. ${ch(5).tagline}\n\n- ${ch(5).lessons.length} short lessons\n- A project at the end, as always\n\n[[Start chapter ${ch(5).number}|{{site}}/learn/${ch(5).slug}]]\n\nSee you there,\nlearn.ai`,
+    category: "news",
+    audience: {},
+    at: launchAt,
+    match: () => true,
+  });
+  sentCampaign({
+    id: "demo_cmp_comeback",
+    name: "We saved your place",
+    subject: "Your place is saved",
+    preheader: "Ten minutes picks up exactly where you stopped.",
+    body: "Hi {{first_name}},\n\nYou started learning AI with us and then life happened. Your place is saved, so ten minutes picks up exactly where you stopped.\n\n[[Pick up where you left off|{{site}}/learn]]",
+    category: "nudges",
+    audience: { inactiveForDays: 14 },
+    at: launchAt - 11 * DAY + 8 * 60 * MIN,
+    match: (u) => u.lastSeenAt.getTime() < launchAt - 11 * DAY - 14 * DAY + 8 * 60 * MIN,
+  });
+
+  // The suppressed learner: their campaign email hard-bounced.
+  const sup = news.suppressed ?? learners[5];
+  sup.emailSuppressedAt = new Date(launchAt + 60_000);
+  sup.emailSuppressedReason = "bounced: 550 5.1.1 mailbox does not exist";
+
+  const nextChapter = ch(6);
+  campaigns.push({
+    id: "demo_cmp_scheduled",
+    name: "Holiday study plan",
+    subject: "Two weeks off? Make a plan for it",
+    preheader: "Pick your days and we'll line the lessons up.",
+    body: "Hi {{first_name}},\n\nIf you have a bit of time over the holidays, a plan helps: pick the days and how long, and we'll line up the lessons and remind you.\n\n[[Make my plan|{{site}}/plan]]\n\nHappy holidays,\nlearn.ai",
+    category: "news",
+    audience: { activeWithinDays: 30 },
+    status: "scheduled",
+    scheduledAt: new Date(Date.UTC(new Date(NOW + 2 * DAY).getUTCFullYear(), new Date(NOW + 2 * DAY).getUTCMonth(), new Date(NOW + 2 * DAY).getUTCDate(), 9, 0)),
+    createdBy: adminId,
+    createdAt: new Date(NOW - 26 * 60 * MIN),
+    updatedAt: new Date(NOW - 25 * 60 * MIN),
+  });
+  campaigns.push({
+    id: "demo_cmp_draft",
+    name: "Researcher deep dive",
+    subject: `New deep dive: ${nextChapter.title}, by hand`,
+    preheader: "The derivation, step by step.",
+    body: `Hi {{first_name}},\n\nA new deep dive for researchers: *${nextChapter.title}*, worked through by hand.\n\n[[Read the deep dive|{{site}}/learn/${nextChapter.slug}]]`,
+    category: "news",
+    audience: { levels: ["researcher"], activeWithinDays: 30 },
+    status: "draft",
+    createdBy: adminId,
+    createdAt: new Date(NOW - 3 * 60 * MIN),
+    updatedAt: new Date(NOW - 2 * 60 * MIN),
+  });
+
+  // Reminders and weekly plans that already went out.
+  const dayStart = (t: number) => t - (t % DAY);
+  for (const u of withPlan) {
+    const plan = u.studyPlan as StudyPlan;
+    if (plan.reminderTime && prefsOfDemo(u).reminders !== false) {
+      const [h, m] = plan.reminderTime.split(":").map(Number);
+      for (let d = 6; d >= 1; d--) {
+        const at = dayStart(NOW - d * DAY) + (h * 60 + m) * MIN;
+        if (!plan.days.includes(new Date(at).getUTCDay()) || at < u.createdAt.getTime() || !chance(0.75)) continue;
+        const lesson = lessonPayload(Math.floor(between(0, ALL_LESSONS.length)));
+        const e = eid();
+        emails.push({ id: e, userId: u.id, to: u.email, template: "studyReminder", subject: `Your ${plan.minutes} minutes: ${lesson.title}`, status: "sent", providerId: `demo-${randomBytes(6).toString("hex")}`, category: "reminders", createdAt: new Date(at + 40_000), deliveredAt: new Date(at + 52_000), openedAt: chance(0.55) ? new Date(at + expo(90 * MIN)) : null });
+        queue.push({ id: qid(), userId: u.id, to: u.email, template: "studyReminder", category: "reminders", status: "sent", attempts: 1, emailId: e, payload: { name: u.name ?? null, lesson, sessionMinutes: plan.minutes }, sendAt: new Date(at), dedupeKey: `reminder:${u.id}:${new Date(at).toISOString().slice(0, 10)}`, createdAt: new Date(at), updatedAt: new Date(at + 40_000) });
+      }
+    }
+  }
+
+  // Due right now: three reminders, so "Run scheduler now" has something to send.
+  const planned = withPlan.filter((u) => (u.studyPlan as StudyPlan).reminderTime && !u.emailSuppressedAt && prefsOfDemo(u).reminders !== false);
+  for (const u of planned.slice(0, 3)) {
+    const plan = u.studyPlan as StudyPlan;
+    queue.push({ id: qid(), userId: u.id, to: u.email, template: "studyReminder", category: "reminders", payload: { name: u.name ?? null, lesson: lessonPayload(Math.floor(between(0, ALL_LESSONS.length))), sessionMinutes: plan.minutes }, sendAt: new Date(NOW - between(1, 4) * MIN), dedupeKey: `demo-reminder:${u.id}:now`, createdAt: new Date(NOW - 5 * MIN), updatedAt: new Date(NOW - 5 * MIN) });
+  }
+  // Retrying: the provider hiccuped twice; backoff puts the next try a few minutes out.
+  if (planned[3]) {
+    const u = planned[3];
+    queue.push({ id: qid(), userId: u.id, to: u.email, template: "studyReminder", category: "reminders", payload: { name: u.name ?? null, lesson: lessonPayload(4), sessionMinutes: (u.studyPlan as StudyPlan).minutes }, status: "queued", attempts: 2, lastError: "HTTP 503: Service temporarily unavailable", sendAt: new Date(NOW + 3 * MIN), dedupeKey: `demo-reminder:${u.id}:retry`, createdAt: new Date(NOW - 4 * MIN), updatedAt: new Date(NOW - 1 * MIN) });
+  }
+  // Monday's "your week" emails, queued ahead for a few plan learners.
+  const monday = dayStart(NOW) + (((8 - new Date(NOW).getUTCDay()) % 7 || 7) * DAY) + 8 * 60 * MIN;
+  for (const u of withPlan.filter((x) => prefsOfDemo(x).plan !== false && !x.emailSuppressedAt).slice(0, 4)) {
+    const plan = u.studyPlan as StudyPlan;
+    const sessions = plan.days.slice(0, 3).map((d, k) => ({ label: `${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d]}`, minutes: plan.minutes, lessons: [{ ...lessonPayload(10 + k), project: false }] }));
+    queue.push({ id: qid(), userId: u.id, to: u.email, template: "studyPlan", category: "plan", payload: { kind: "weekly", sessions, finishDate: null, done: 8, total: ALL_LESSONS.length, lastWeek: 2 }, sendAt: new Date(monday), dedupeKey: `demo-plan:${u.id}`, createdAt: new Date(NOW - 30 * MIN), updatedAt: new Date(NOW - 30 * MIN) });
+  }
+
+  // Failed: gave up after five tries.
+  const failedRows: [string, string, string, Record<string, unknown>][] = [
+    ["studyReminder", "reminders", "Rate limit exceeded. Retry later.", { name: null, lesson: lessonPayload(3), sessionMinutes: 20 }],
+    ["weeklyDigest", "progress", "The recipient's mail server rejected the message.", { done: 6, total: ALL_LESSONS.length, thisWeek: 2, next: { title: lessonPayload(6).title, url: lessonPayload(6).url } }],
+    ["comeBack", "nudges", "HTTP 500", { lessonTitle: lessonPayload(2).title, url: lessonPayload(2).url }],
+  ];
+  failedRows.forEach(([template, category, error, payload], k) => {
+    const u = learners[20 + k * 7];
+    const at = NOW - (k + 1) * 26 * 60 * MIN;
+    queue.push({ id: qid(), userId: u.id, to: u.email, template, category, payload, status: "failed", attempts: 5, lastError: error, sendAt: new Date(at), dedupeKey: `demo-failed:${k}`, createdAt: new Date(at - 15 * MIN), updatedAt: new Date(at) });
+    emails.push({ id: eid(), userId: u.id, to: u.email, template, subject: template === "comeBack" ? "Ten minutes, one lesson?" : template === "weeklyDigest" ? "2 lessons this week" : `Your 20 minutes: ${lessonPayload(3).title}`, status: "failed", error, category, createdAt: new Date(at) });
+  });
+
+  // Skipped: the learner's switches and suppression are checked again just before sending.
+  const skips: [(typeof learners)[number], string, string, string][] = [
+    [sup, "weeklyDigest", "progress", `address suppressed (${sup.emailSuppressedReason})`],
+    [learners[40], "studyReminder", "reminders", "learner turned off reminders emails"],
+    [learners[47], "studyPlan", "plan", "learner turned off plan emails"],
+  ];
+  skips.forEach(([u, template, category, why], k) => {
+    const at = NOW - (k + 1) * 9 * 60 * MIN;
+    if (category !== "progress") u.emailPrefs = { ...prefsOfDemo(u), [category]: false } as typeof u.emailPrefs;
+    const payload =
+      template === "weeklyDigest"
+        ? { done: 3, total: ALL_LESSONS.length, thisWeek: 1 }
+        : template === "studyPlan"
+          ? { kind: "weekly", sessions: [], finishDate: null, done: 3, total: ALL_LESSONS.length, lastWeek: 0 }
+          : { name: null, lesson: lessonPayload(1), sessionMinutes: 20 };
+    queue.push({ id: qid(), userId: u.id, to: u.email, template, category, payload, status: "skipped", attempts: 1, lastError: why, sendAt: new Date(at), dedupeKey: `demo-skipped:${k}`, createdAt: new Date(at - MIN), updatedAt: new Date(at) });
+  });
+  // And one cancelled by hand.
+  {
+    const u = learners[52];
+    queue.push({ id: qid(), userId: u.id, to: u.email, template: "comeBack", category: "nudges", payload: { lessonTitle: lessonPayload(5).title, url: lessonPayload(5).url }, status: "cancelled", attempts: 0, sendAt: new Date(NOW - 2 * DAY), dedupeKey: "demo-cancelled:0", createdAt: new Date(NOW - 2 * DAY - 10 * MIN), updatedAt: new Date(NOW - 2 * DAY + 5 * MIN) });
+  }
+
   /* write */
   const chunks = async <T>(rows: T[], size: number, insert: (part: T[]) => Promise<unknown>) => {
     for (let i = 0; i < rows.length; i += size) await insert(rows.slice(i, i + size));
@@ -369,11 +603,14 @@ async function main() {
   events.sort((a, b) => a.at.getTime() - b.at.getTime());
   await chunks(events, 1000, (p) => db.insert(schema.events).values(p));
   await chunks(emails, 500, (p) => db.insert(schema.emails).values(p));
+  await chunks(campaigns, 50, (p) => db.insert(schema.campaigns).values(p));
+  await chunks(queue, 500, (p) => db.insert(schema.emailQueue).values(p));
 
   console.log(
     [
       `  ${N_LEARNERS} learners + 1 admin, ${N_VISITORS} signed-out visitors`,
       `  ${events.length} events, ${progress.length} completions, ${passkeys.length} passkeys, ${sessions.length} sessions, ${emails.length} emails`,
+      `  ${withPlan.length} study plans, ${campaigns.length} campaigns, ${queue.length} queued emails, 1 suppressed address (${sup.email})`,
       "",
       `Admin: ${ADMIN_EMAIL}`,
       `Session cookie (valid 30 days):`,

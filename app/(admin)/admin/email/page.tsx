@@ -4,9 +4,11 @@ import { requireAdminPage } from "@/lib/auth/session";
 import { requestOrigin } from "@/lib/auth/request";
 import { env } from "@/lib/server/env";
 import { EMAIL_PAGE_SIZE, getEmailLog } from "@/lib/admin/queries";
-import { fmtDateTime, fmtInt } from "@/lib/admin/format";
-import { sampleEmail, templateInfo, TEMPLATE_NAMES } from "@/lib/admin/email-samples";
+import { getBacklog, getDeliverability } from "@/lib/admin/email";
+import { fmtDateTime, fmtInt, fmtPct } from "@/lib/admin/format";
+import { galleryItems, sampleEmail, templateInfo, TEMPLATE_NAMES } from "@/lib/admin/email-samples";
 import { Accent, Empty, EmailStatus, FilterLinks, PageHeader, Pagination, Pill, SectionTitle, Stat, td, th } from "@/components/admin/ui";
+import { DeliveryNote, Figure } from "@/components/admin/email-ui";
 import { TestSendButton } from "@/components/admin/TestSendButton";
 
 export const metadata = { title: "Email" };
@@ -19,7 +21,8 @@ export default async function EmailPage({ searchParams }: { searchParams: Promis
   const status = STATUSES.find((s) => s === sp.status);
   const template = TEMPLATE_NAMES.find((t) => t === sp.template);
   const page = Math.max(1, Math.floor(Number(sp.page)) || 1);
-  const log = await getEmailLog({ status, template, page });
+  const [log, dlv, backlog] = await Promise.all([getEmailLog({ status, template, page }), getDeliverability(30), getBacklog()]);
+  const rate = (n: number, of: number) => (of > 0 ? fmtPct(n / of, n / of < 0.1 && n > 0 ? 1 : 0) : "—");
   const pages = Math.max(1, Math.ceil(log.total / EMAIL_PAGE_SIZE));
   const origin = await requestOrigin();
 
@@ -36,7 +39,22 @@ export default async function EmailPage({ searchParams }: { searchParams: Promis
 
   return (
     <>
-      <PageHeader eyebrow="Email" title={<>What we <Accent>sent</Accent>.</>}>
+      <PageHeader
+        eyebrow="Email"
+        title={<>What we <Accent>sent</Accent>.</>}
+        actions={
+          <>
+            <Link href="/admin/email/campaigns" className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line-strong px-3.5 text-[13px] font-medium text-ink-2 transition hover:border-ink-3 hover:text-ink">
+              Campaigns <span aria-hidden>→</span>
+            </Link>
+            <Link href="/admin/email/queue" className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line-strong px-3.5 text-[13px] font-medium text-ink-2 transition hover:border-ink-3 hover:text-ink">
+              Queue
+              {backlog.dueNow + backlog.later > 0 && <span className="font-mono text-xs text-ink-3 tabular-nums">{fmtInt(backlog.dueNow + backlog.later)}</span>}
+              <span aria-hidden>→</span>
+            </Link>
+          </>
+        }
+      >
         Every email the site sends is logged here.{" "}
         {env.emailTransport === "resend"
           ? "Emails go out through Resend."
@@ -52,6 +70,28 @@ export default async function EmailPage({ searchParams }: { searchParams: Promis
           sub="last 30 days"
         />
       </div>
+
+      <section className="card mt-3 px-5 pt-4 pb-5" aria-labelledby="deliverability">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h2 id="deliverability" className="text-[15px] font-semibold text-ink">
+            Deliverability
+          </h2>
+          <p className="text-xs text-ink-3">Last 30 days · from Resend webhooks{env.resendWebhookSecret ? "" : " (RESEND_WEBHOOK_SECRET isn't set)"}</p>
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-4 xl:grid-cols-7">
+          <Figure label="Sent" value={fmtInt(dlv.sent)} sub="through Resend" />
+          <Figure label="Delivered" value={fmtInt(dlv.delivered)} sub={`${rate(dlv.delivered, dlv.sent)} of sent`} />
+          <Figure label="Opened" value={fmtInt(dlv.opened)} sub={`${rate(dlv.opened, dlv.delivered)} of delivered`} />
+          <Figure label="Clicked" value={fmtInt(dlv.clicked)} sub={`${rate(dlv.clicked, dlv.delivered)} of delivered`} />
+          <Figure label="Bounced" value={fmtInt(dlv.bounced)} sub={`${rate(dlv.bounced, dlv.sent)} of sent`} tone={dlv.bounced ? "bad" : undefined} />
+          <Figure label="Spam reports" value={fmtInt(dlv.complained)} sub={`${rate(dlv.complained, dlv.delivered)} of delivered`} tone={dlv.complained ? "bad" : undefined} />
+          <Figure label="Suppressed" value={fmtInt(dlv.suppressed)} sub="account mail only" />
+        </div>
+        <p className="mt-4 border-t border-line pt-3 text-xs leading-relaxed text-ink-3">
+          Keep bounces under 2% and spam reports under 0.1%, or inbox providers start filtering. Hard bounces and spam reports suppress the address
+          automatically; lift it from the learner&apos;s page.
+        </p>
+      </section>
 
       <SectionTitle right={<a href="#templates" className="text-xs font-medium text-ink-3 hover:text-ink">Templates ↓</a>}>Log</SectionTitle>
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -89,6 +129,7 @@ export default async function EmailPage({ searchParams }: { searchParams: Promis
                 <tr key={m.id} className="align-top">
                   <td className={td}>
                     <EmailStatus status={m.status} />
+                    <DeliveryNote m={m} block />
                   </td>
                   <td className={clsx(td, "whitespace-nowrap text-ink-2")}>{templateInfo(m.template).label}</td>
                   <td className={clsx(td, "max-w-56")}>
@@ -123,11 +164,12 @@ export default async function EmailPage({ searchParams }: { searchParams: Promis
         <span className="text-ink">{user.email}</span> with “[Test]” in the subject.
       </p>
       <div className="grid gap-3 xl:grid-cols-2">
-        {TEMPLATE_NAMES.map((name) => {
-          const info = templateInfo(name);
-          const email = sampleEmail(name, origin, user.id);
+        {galleryItems().map((item) => {
+          const name = item.template;
+          const info = item;
+          const email = sampleEmail(name, origin, user.id, item.variant);
           return (
-            <section key={name} className="card flex min-w-0 flex-col overflow-hidden">
+            <section key={item.key} className="card flex min-w-0 flex-col overflow-hidden">
               <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-5 pt-4 pb-3">
                 <div className="min-w-0">
                   <h3 className="flex items-center gap-2 text-[15px] font-semibold text-ink">
@@ -136,7 +178,7 @@ export default async function EmailPage({ searchParams }: { searchParams: Promis
                   </h3>
                   {info.when && <p className="mt-0.5 text-xs text-ink-3">{info.when}</p>}
                 </div>
-                <span className="font-mono text-[11px] text-ink-3">{name}</span>
+                <span className="font-mono text-[11px] text-ink-3">{item.key}</span>
               </header>
               {email ? (
                 <>
@@ -164,7 +206,7 @@ export default async function EmailPage({ searchParams }: { searchParams: Promis
                     </pre>
                   </details>
                   <div className="mt-auto px-5 pt-3 pb-4">
-                    <TestSendButton template={name} to={user.email} />
+                    <TestSendButton template={name} variant={item.variant} to={user.email} />
                   </div>
                 </>
               ) : (

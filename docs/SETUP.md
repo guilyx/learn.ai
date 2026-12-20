@@ -65,7 +65,7 @@ npm run build
 | Your week | Monday morning (08:00–20:00 local), this week's lessons from their plan | "Your week" |
 | Weekly summary | Monday morning, for learners without a plan who learned something that week | "Progress" |
 | Chapter complete | When a project is finished | "Progress" |
-| Come back | Once, 7–30 days after stopping mid-lesson; never more than every 14 days | "Reminders" (nudges) |
+| Come back | Once, 7–30 days after stopping mid-lesson; never more than every 14 days | "Come-back nudges" |
 | Campaigns | Written and sent from Admin → Email → Campaigns | "New chapters" (news) |
 
 Every optional email has a signed unsubscribe link and one-click unsubscribe headers. Addresses that hard-bounce or mark us as spam are suppressed for everything except sign-in codes; an admin can lift that from the learner's page.

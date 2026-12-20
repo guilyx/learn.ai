@@ -116,3 +116,73 @@ test("Resend webhooks: signature checked, bounces suppress the address", async (
   await page.waitForSelector('input[autocomplete="one-time-code"]');
   expect(mailsTo(email, "signInCode").length).toBe(before + 1);
 });
+
+test("campaigns: admin writes one, the right learners get it, personalised", async ({ browser }) => {
+  // Two learners: one keeps news on, one turns it off.
+  const keen = uniqueEmail("keen");
+  const quiet = uniqueEmail("quiet");
+  const k = await browser.newPage();
+  await emailSignIn(k, keen);
+  await k.evaluate(() => fetch("/api/account", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "Ada Lovelace" }) }));
+  const q = await browser.newPage();
+  await emailSignIn(q, quiet);
+  await q.evaluate(() => fetch("/api/account", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ emailPrefs: { news: false } }) }));
+
+  const admin = await browser.newPage();
+  await emailSignIn(admin, "admin@example.com");
+  const post = (path: string, data?: unknown) =>
+    admin.evaluate(
+      ([p, d]) => fetch(p as string, { method: "POST", headers: { "Content-Type": "application/json" }, body: d === undefined ? undefined : JSON.stringify(d) }).then(async (r) => ({ status: r.status, json: await r.json() })),
+      [path, data],
+    );
+
+  const created = await post("/api/admin/campaigns", {
+    name: "Chapter 11 is out",
+    subject: "{{first_name}}, a new chapter",
+    preheader: "Diffusion models, visually.",
+    body: "Hi {{first_name}},\n\nYou're on **{{progress}}**. Next up for you: {{next_lesson}}.\n\n[[Open it|https://learn.example/learn]]",
+    category: "news",
+    audience: { joinedWithinDays: 1 },
+  });
+  expect(created.status).toBe(201);
+  const id = created.json.id as string;
+
+  const preview = await post(`/api/admin/campaigns/${id}/preview`, {});
+  expect(preview.status, JSON.stringify(preview.json)).toBe(200);
+  expect(preview.json.recipients).toBeGreaterThan(0);
+
+  const sent = await post(`/api/admin/campaigns/${id}/send`, {});
+  expect(sent.status, JSON.stringify(sent.json)).toBe(200);
+
+  await expect.poll(() => mailsTo(keen, "campaign").length).toBe(1);
+  const mail = mailsTo(keen, "campaign")[0];
+  expect(mail.subject).toBe("Ada, a new chapter");
+  expect(mail.text).toContain("Hi Ada,");
+  expect(mail.text).toMatch(/You're on \d+ of 44/);
+  expect(mail.text).toContain("Open it: https://learn.example/learn");
+  expect(mailsTo(quiet, "campaign")).toHaveLength(0);
+
+  // Learners can't reach the admin API.
+  const blocked = await k.evaluate(() => fetch("/api/admin/campaigns", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then((r) => r.status));
+  expect(blocked).toBe(404);
+});
+
+test("the scheduler sends what it queues in the same run (real clock)", async ({ page }) => {
+  const email = uniqueEmail("samerun");
+  await emailSignIn(page, email);
+  // Make a reminder due right now, in UTC.
+  const now = new Date();
+  const hhmm = `${String(now.getUTCHours()).padStart(2, "0")}:${String(now.getUTCMinutes()).padStart(2, "0")}`;
+  await page.evaluate(
+    (t) =>
+      fetch("/api/plan", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ days: [0, 1, 2, 3, 4, 5, 6], minutes: 20, reminderTime: t, timezone: "UTC" }),
+      }),
+    hhmm,
+  );
+  const res = await page.evaluate(() => fetch("/api/cron/tick").then((r) => r.json()));
+  expect(res.scheduled.reminders).toBe(1);
+  expect(mailsTo(email, "studyReminder")).toHaveLength(1);
+});

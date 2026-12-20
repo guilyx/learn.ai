@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import clsx from "clsx";
 
 /** "Send test to me": sends this template, with sample data, to the signed-in admin. */
-export function TestSendButton({ template, to }: { template: string; to: string }) {
+export function TestSendButton({ template, variant, to }: { template: string; variant?: string; to: string }) {
   const router = useRouter();
   const [state, setState] = useState<{ kind: "idle" | "busy" | "ok" | "error"; msg?: string }>({ kind: "idle" });
 
@@ -16,7 +16,7 @@ export function TestSendButton({ template, to }: { template: string; to: string 
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
-        body: JSON.stringify({ template }),
+        body: JSON.stringify({ template, variant }),
       });
       const data = (await res.json().catch(() => ({}))) as { status?: string; error?: string };
       if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);

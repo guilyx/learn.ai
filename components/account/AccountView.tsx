@@ -291,7 +291,7 @@ export function AccountView({ data }: { data: AccountData }) {
               ["reminders", "Study reminders", "At the time you picked on your plan, on your study days."],
               ["plan", "Your week", "Monday morning: this week's lessons from your plan."],
               ["progress", "Progress", "When you finish a chapter, plus a short weekly summary while you're learning."],
-              ["nudges", "Reminders", "At most one nudge if you've been away for a week mid-lesson."],
+              ["nudges", "Come-back nudges", "At most one nudge if you've been away for a week mid-lesson."],
               ["news", "New chapters", "Occasional news when new content lands."],
             ] as const
           ).map(([key, label, sub]) => (

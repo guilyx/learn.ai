@@ -282,6 +282,14 @@ export type TickResult = {
 
 export async function tick({ origin, now = new Date(), force = false }: { origin: string; now?: Date; force?: boolean }): Promise<TickResult> {
   if (!force && !(await acquireLease("email:tick", 55, now))) return { ran: false };
+  if (force) {
+    // Forced runs (cron, admin) skip the lease but still record when the scheduler last ran.
+    const db = await getDb();
+    await db
+      .insert(schema.rateLimits)
+      .values({ key: "email:tick", windowStart: new Date(), count: 1 })
+      .onConflictDoUpdate({ target: schema.rateLimits.key, set: { windowStart: new Date(), count: sql`${schema.rateLimits.count} + 1` } });
+  }
   const scheduled = {
     reminders: await scheduleReminders(origin, now),
     plans: await scheduleWeeklyPlans(origin, now),

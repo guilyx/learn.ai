@@ -286,7 +286,7 @@ export async function getLearner(id: string) {
       .where(and(eq(events.userId, id), eq(events.kind, "step_view")))
       .groupBy(events.lessonId),
     db
-      .select({ id: emails.id, template: emails.template, subject: emails.subject, status: emails.status, error: emails.error, createdAt: emails.createdAt })
+      .select({ id: emails.id, template: emails.template, subject: emails.subject, status: emails.status, error: emails.error, createdAt: emails.createdAt, ...deliveryCols })
       .from(emails)
       .where(or(eq(emails.userId, id), eq(emails.to, user.email)))
       .orderBy(desc(emails.createdAt))
@@ -307,6 +307,15 @@ export async function getLearner(id: string) {
 
 /* ───────────── email ───────────── */
 
+/** What Resend's webhooks told us about an email, for the delivery note next to it. */
+const deliveryCols = {
+  deliveredAt: emails.deliveredAt,
+  openedAt: emails.openedAt,
+  clickedAt: emails.clickedAt,
+  bouncedAt: emails.bouncedAt,
+  complainedAt: emails.complainedAt,
+};
+
 export const EMAIL_PAGE_SIZE = 30;
 
 export async function getEmailLog({ status, template, page }: { status?: string; template?: string; page: number }) {
@@ -324,6 +333,7 @@ export async function getEmailLog({ status, template, page }: { status?: string;
         status: emails.status,
         error: emails.error,
         createdAt: emails.createdAt,
+        ...deliveryCols,
       })
       .from(emails)
       .where(where)
@@ -403,7 +413,29 @@ export function getEnvChecks(): EnvCheck[] {
       ok: isSet("CRON_SECRET"),
       pill: isSet("CRON_SECRET") ? "set" : "not set",
       state: isSet("CRON_SECRET") ? "Set" : "Not set",
-      purpose: "Lets Vercel Cron call the digest and nudge jobs.",
+      purpose: "Lets Vercel Cron (or an external scheduler) call /api/cron/tick, which sends reminders, plans and campaigns.",
+    },
+    {
+      key: "RESEND_WEBHOOK_SECRET",
+      need: "recommended",
+      ok: isSet("RESEND_WEBHOOK_SECRET"),
+      pill: isSet("RESEND_WEBHOOK_SECRET") ? "set" : "not set",
+      state: isSet("RESEND_WEBHOOK_SECRET") ? "Set · delivery events are recorded" : "Not set · no delivery, open, bounce or spam data",
+      purpose: "Verifies Resend webhooks at /api/webhooks/resend. Bounces and spam reports suppress the address.",
+    },
+    {
+      key: "EMAIL_TICK_ON_TRAFFIC",
+      need: "optional",
+      ok: env.tickOnTraffic || isSet("CRON_SECRET"),
+      pill: env.tickOnTraffic ? "on" : "off",
+      state: env.tickOnTraffic
+        ? isSet("EMAIL_TICK_ON_TRAFFIC")
+          ? "On"
+          : "Not set · on (default)"
+        : isSet("CRON_SECRET")
+          ? "Off · the cron runs the scheduler"
+          : "Off, and no CRON_SECRET: nothing runs the scheduler",
+      purpose: "Lets page loads run the email scheduler, at most once a minute. Set to 0 to rely on the cron alone.",
     },
     {
       key: "ADMIN_EMAILS",
@@ -450,6 +482,8 @@ export async function getSystem() {
     schema.codeSaves,
     schema.events,
     schema.emails,
+    schema.emailQueue,
+    schema.campaigns,
     schema.rateLimits,
   ];
   const counts = await Promise.all(
