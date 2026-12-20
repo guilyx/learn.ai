@@ -87,3 +87,21 @@ test("admin area is hidden from learners and open to admins", async ({ page }) =
   expect((await me(page)).user?.role).toBe("admin");
   expect((await page.goto("/admin"))?.status()).toBe(200);
 });
+
+test("one-tap email link: opening it changes nothing, Continue signs in", async ({ page, request }) => {
+  const email = uniqueEmail("link");
+  await page.goto("/signin");
+  await page.fill("#email", email);
+  await page.getByRole("button", { name: "Email me a code" }).click();
+  await page.waitForSelector('input[autocomplete="one-time-code"]');
+  const mail = outbox().filter((m) => m.to === email && m.template === "signInCode").pop()!;
+  const link = mail.text.match(/https?:\/\/\S+\/auth\/link\?t=\S+/)![0];
+
+  // A mail scanner fetching the link must not use it up.
+  expect((await request.get(link)).status()).toBe(200);
+
+  await page.goto(link);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.waitForURL(/\/(learn|signin\/passkey)/);
+  expect((await me(page)).user?.email).toBe(email);
+});

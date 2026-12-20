@@ -31,6 +31,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable}`} suppressHydrationWarning>
       <head>
+        {/* Inline on purpose: it must run before first paint to avoid a light flash in dark mode.
+            (next/script's beforeInteractive runs too late here.) React logs a dev-only notice about
+            script tags when the layout re-renders after router.refresh(); it's harmless. */}
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body>

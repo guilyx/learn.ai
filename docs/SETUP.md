@@ -55,8 +55,10 @@ npm run build
 
 | Method | Flow |
 | --- | --- |
-| Email code | 6-digit code + one-tap link, 10-minute expiry, single use, 5 tries. Codes are stored as keyed hashes. New emails create an account. |
+| Email code | 6-digit code + one-tap link, 10-minute expiry, single use, 5 tries. Codes are stored as keyed hashes. New emails create an account. The link opens a "Continue" page and only signs in on a POST, because mail scanners open links too. |
 | Passkey | WebAuthn discoverable credentials. A passkey button, plus passkey autofill in the email field. The browser's own "use a phone" option shows its QR code for cross-device passkeys. |
 | Scan to sign in | A signed-out computer shows a QR code and a pairing code. A signed-in phone opens it, checks the code matches and approves with its passkey. Only the computer that asked (it holds a secret in a cookie) can claim the session. Two-minute expiry, single use. |
+
+QR sign-in has the same limit as every "scan to log in" scheme: if someone tricks you into scanning a code from *their* computer, approving signs *them* in. That's why the phone shows which browser is asking, asks you to match the pairing code, only lasts two minutes, needs your passkey, and why every QR sign-in sends a "new sign-in" email with a link to sign that device out. The browser's own passkey QR ("use a phone or tablet") also checks that the phone is physically nearby over Bluetooth.
 
 Sessions are random tokens in an httpOnly cookie; only their SHA-256 is stored. They last 30 days and slide while you use them. Every state-changing request checks it came from the same site. Sign-in endpoints are rate limited in the database, so limits hold across serverless instances.

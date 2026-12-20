@@ -94,16 +94,24 @@ export async function requireUserPage(next: string) {
   return s;
 }
 
+/**
+ * Admin = role "admin" in the database AND, when ADMIN_EMAILS is set, still listed there.
+ * So removing an email from ADMIN_EMAILS revokes access on the next request.
+ */
+export function isAdmin(user: User) {
+  return user.role === "admin" && (env.adminEmails.length === 0 || env.adminEmails.includes(user.email));
+}
+
 /** For admin pages: non-admins get a plain 404, so the admin area isn't advertised. */
 export async function requireAdminPage() {
   const s = await getSession();
-  if (!s || s.user.role !== "admin") notFound();
+  if (!s || !isAdmin(s.user)) notFound();
   return s;
 }
 
 export async function requireAdmin() {
   const s = await requireUser();
-  if (s.user.role !== "admin") throw new ApiError(404, "Not found.");
+  if (!isAdmin(s.user)) throw new ApiError(404, "Not found.");
   return s;
 }
 
@@ -114,7 +122,7 @@ export function publicUser(user: User, passkeyCount: number) {
     email: user.email,
     name: user.name,
     level: user.level,
-    role: user.role,
+    role: isAdmin(user) ? "admin" : "learner",
     passkeys: passkeyCount,
     emailPrefs: user.emailPrefs,
   };
