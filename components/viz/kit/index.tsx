@@ -361,7 +361,29 @@ export function usePrefersReducedMotion() {
 
 /* ───────────── SVG primitives ───────────── */
 
-/** Light axes + grid for an SVG plot. */
+/**
+ * Font size (in SVG user units) that renders at least `base` px on screen,
+ * however much the SVG is scaled down (phones). Attach the ref to any element inside the <svg>.
+ */
+export function useReadableFontSize<T extends SVGElement>(base = 11, max = 19) {
+  const ref = useRef<T>(null);
+  const [size, setSize] = useState(base);
+  useEffect(() => {
+    const svg = ref.current?.ownerSVGElement;
+    if (!svg) return;
+    const update = () => {
+      const m = svg.getScreenCTM();
+      if (m && m.a > 0) setSize(Math.min(max, Math.max(base, base / m.a)));
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(svg);
+    return () => ro.disconnect();
+  }, [base, max]);
+  return [ref, size] as const;
+}
+
+/** Light axes + grid for an SVG plot. Tick text stays readable on small screens. */
 export function Axes({
   x,
   y,
@@ -387,12 +409,14 @@ export function Axes({
 }) {
   const fx = xFormat ?? format;
   const fy = yFormat ?? format;
+  const [ref, fs] = useReadableFontSize<SVGGElement>(11);
+  const k = fs / 11;
   const xt = xTicks ?? ticks(x.domain[0], x.domain[1], 5);
   const yt = yTicks ?? ticks(y.domain[0], y.domain[1], 5);
   const [x0, x1] = x.range;
   const [y0, y1] = y.range;
   return (
-    <g fontSize={11} fontFamily="var(--font-geist-mono), monospace" fill={C.ink3}>
+    <g ref={ref} fontSize={fs} fontFamily="var(--font-geist-mono), monospace" fill={C.ink3}>
       {grid &&
         xt.map((t) => <line key={`gx${t}`} x1={x(t)} x2={x(t)} y1={y0} y2={y1} stroke={C.line} />)}
       {grid &&
@@ -400,27 +424,27 @@ export function Axes({
       <line x1={x0} x2={x1} y1={y0} y2={y0} stroke={C.lineStrong} />
       <line x1={x0} x2={x0} y1={y0} y2={y1} stroke={C.lineStrong} />
       {xt.map((t) => (
-        <text key={`tx${t}`} x={x(t)} y={y0 + 16} textAnchor="middle">
+        <text key={`tx${t}`} x={x(t)} y={y0 + 5 + fs} textAnchor="middle">
           {fx(t)}
         </text>
       ))}
       {yt.map((t) => (
-        <text key={`ty${t}`} x={x0 - 8} y={y(t) + 4} textAnchor="end">
+        <text key={`ty${t}`} x={x0 - 8} y={y(t) + fs * 0.36} textAnchor="end">
           {fy(t)}
         </text>
       ))}
       {xLabel && (
-        <text x={(x0 + x1) / 2} y={y0 + 34} textAnchor="middle" fill={C.ink2} fontFamily="var(--font-geist-sans), sans-serif" fontSize={12}>
+        <text x={(x0 + x1) / 2} y={y0 + 10 + 2.2 * fs} textAnchor="middle" fill={C.ink2} fontFamily="var(--font-geist-sans), sans-serif" fontSize={12 * k}>
           {xLabel}
         </text>
       )}
       {yLabel && (
         <text
-          transform={`translate(${x0 - 38} ${(y0 + y1) / 2}) rotate(-90)`}
+          transform={`translate(${x0 - 20 - 1.6 * fs} ${(y0 + y1) / 2}) rotate(-90)`}
           textAnchor="middle"
           fill={C.ink2}
           fontFamily="var(--font-geist-sans), sans-serif"
-          fontSize={12}
+          fontSize={12 * k}
         >
           {yLabel}
         </text>
