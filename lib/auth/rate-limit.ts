@@ -10,14 +10,18 @@ import { ApiError } from "@/lib/server/api";
 export async function rateLimit(key: string, limit: number, windowSec: number) {
   const db = await getDb();
   const now = new Date();
+  // Dates go into raw SQL as ISO strings with a cast: postgres.js (production) can't send a JS
+  // Date whose type it doesn't know, though PGlite (local dev) happily does.
+  const nowIso = now.toISOString();
+  const cutoff = new Date(now.getTime() - windowSec * 1000).toISOString();
   const [row] = await db
     .insert(schema.rateLimits)
     .values({ key, windowStart: now, count: 1 })
     .onConflictDoUpdate({
       target: schema.rateLimits.key,
       set: {
-        count: sql`case when ${schema.rateLimits.windowStart} < ${new Date(now.getTime() - windowSec * 1000)} then 1 else ${schema.rateLimits.count} + 1 end`,
-        windowStart: sql`case when ${schema.rateLimits.windowStart} < ${new Date(now.getTime() - windowSec * 1000)} then ${now} else ${schema.rateLimits.windowStart} end`,
+        count: sql`case when ${schema.rateLimits.windowStart} < ${cutoff}::timestamptz then 1 else ${schema.rateLimits.count} + 1 end`,
+        windowStart: sql`case when ${schema.rateLimits.windowStart} < ${cutoff}::timestamptz then ${nowIso}::timestamptz else ${schema.rateLimits.windowStart} end`,
       },
     })
     .returning();

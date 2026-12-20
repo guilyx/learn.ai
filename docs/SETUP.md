@@ -22,11 +22,19 @@ To see the admin dashboard, put your email in `ADMIN_EMAILS` in `.env.local`, re
 npm run typecheck       # TypeScript
 npm run check:content   # every lesson compiles, renders, and its Python solutions pass their tests
 npm run palette         # colour contrast + colour-blindness checks for both themes
-npm run test:e2e        # accounts end to end: email codes, passkeys, QR sign-in, sync, emails
+npm run test:e2e        # 20 end-to-end tests: sign-in, sync, emails, notifications, projects
 npm run build
+npm run preflight       # are the production variables right? (see Before you launch)
 ```
 
 `test:e2e` starts its own server on port 3300 with a throwaway database and a file outbox, so it never touches your dev data. Passkeys are exercised with Chrome's virtual authenticator.
+
+Closer to production: run it on a real Postgres and the production build (what Vercel runs). Use a fresh, empty database, migrated first:
+
+```bash
+DATABASE_URL=postgres://localhost/learnai_e2e npm run db:migrate
+E2E_DATABASE_URL=postgres://localhost/learnai_e2e E2E_PROD=1 npm run test:e2e
+```
 
 ## Deploying to Vercel
 
@@ -47,8 +55,28 @@ npm run build
 4. **Deploy.** `vercel.json` runs the email scheduler once a day as a backstop (see "Email" below for timing).
 5. **Resend webhook (recommended).** In Resend → Webhooks, add `https://your-domain.com/api/webhooks/resend` with the events `email.delivered`, `email.bounced`, `email.complained`, `email.opened`, `email.clicked`, and put its signing secret in `RESEND_WEBHOOK_SECRET`. Bounces and spam complaints then stop all non-essential mail to that address automatically.
 
+### Before you launch
+
+Pull the production settings and run the preflight. It checks every variable and, with `--online`, connects to the database and asks Resend whether the sending domain is verified. It prints ✓, ! or ✗ for each and never prints a secret.
+
+```bash
+npx vercel env pull .env.production.local --environment=production
+npx tsx --env-file=.env.production.local scripts/preflight.ts --online
+```
+
+Then, on the live site:
+
+1. Sign in with an `ADMIN_EMAILS` address: the code email should arrive within seconds.
+2. Open Admin → System: every check green, the database "postgres", migrations applied.
+3. Send yourself a test from Admin → Email (and a test campaign) to check the From name and the links.
+4. Open a lesson with code and press Run: Python loads from jsDelivr (allowed by the site's security policy).
+5. Add a passkey on the real domain.
+
 ### Things to know
 
+- **Region.** Put the database in the same region as Vercel's functions (by default Washington, D.C., `iad1`; for Neon that's AWS us-east-1). Every page that reads the database pays the round trip.
+- **Preview deployments** build with migrations too. Turn on Neon's preview branching so each preview gets its own copy of the database instead of migrating production. Leave `NEXT_PUBLIC_SITE_URL` unset for Preview: links and passkeys then use the preview's own address.
+- **Security headers** (in `next.config.ts`): a content security policy that only allows this site plus jsDelivr for Python, no framing, HSTS, and a few others. If you add a third-party script or analytics, add its origin there.
 - **Passkeys belong to a domain.** A passkey made on a preview URL won't work on production and vice versa. Email codes always work.
 - **Without `RESEND_API_KEY`** nothing is sent; emails are logged (visible in Admin → Email). Fine for previews.
 - **Changing the schema:** edit `lib/db/schema.ts`, run `npm run db:generate`, commit the new file in `drizzle/`. The next deploy applies it.

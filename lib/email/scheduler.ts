@@ -402,5 +402,10 @@ export async function tick({ origin, now = new Date(), force = false }: { origin
   const processed = await processQueue({ origin, now });
   await finishCampaigns(now);
   const cleaned = await cleanupNotifications(now);
+  // Rate-limit windows are an hour at most: anything two days old is dead weight.
+  {
+    const db = await getDb();
+    await db.delete(schema.rateLimits).where(lt(schema.rateLimits.windowStart, new Date(now.getTime() - 2 * DAY)));
+  }
   return { ran: true, scheduled, ...processed, cleaned };
 }
