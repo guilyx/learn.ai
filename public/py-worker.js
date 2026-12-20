@@ -1,4 +1,5 @@
 /* learn.ai Python worker — runs Pyodide off the main thread.
+ * Loaded as a module worker (new Worker(url, { type: "module" })).
  *
  * Messages in:  { id, type: "init" }
  *               { id, type: "run", namespace, setup, code }
@@ -12,7 +13,6 @@
 const PYODIDE_VERSION = "314.0.8";
 const INDEX_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
 
-importScripts(INDEX_URL + "pyodide.js");
 
 const PRELUDE = `
 import sys, io, os, base64, warnings
@@ -72,6 +72,7 @@ function post(msg) {
 function getPy() {
   if (!pyPromise) {
     pyPromise = (async () => {
+      const { loadPyodide } = await import(INDEX_URL + "pyodide.mjs");
       const py = await loadPyodide({ indexURL: INDEX_URL });
       py.setStdout({ batched: (text) => post({ id: currentId, type: "stdout", text }) });
       py.setStderr({ batched: (text) => post({ id: currentId, type: "stderr", text }) });

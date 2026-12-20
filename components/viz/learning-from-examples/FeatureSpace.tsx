@@ -8,9 +8,9 @@ import { FEATURES, FRUIT_COLOR, FRUIT_EMOJI, makeFruits, type Feature } from "./
 
 /** Fruits as rows in a table and as dots on a map. Pick which features become the axes. */
 
-const W = 560;
-const H = 380;
-const M = { l: 58, r: 18, t: 18, b: 50 };
+const W = 460;
+const H = 340;
+const M = { l: 52, r: 14, t: 16, b: 48 };
 
 export function FeatureSpace({ initialX = "weight", initialY = "sweetness" }: { initialX?: Feature; initialY?: Feature }) {
   const fruits = useMemo(() => makeFruits(24, 21), []);
@@ -78,13 +78,13 @@ export function FeatureSpace({ initialX = "weight", initialY = "sweetness" }: { 
           </div>
         </div>
 
-        <div className="max-h-[380px] overflow-y-auto border-t border-line md:border-t-0 md:border-l">
+        <div className="max-h-[340px] overflow-y-auto border-t border-line md:border-t-0 md:border-l">
           <table className="w-full font-mono text-[11px]">
             <thead className="sticky top-0 bg-surface text-ink-3">
               <tr>
                 <th className="px-2 py-2 text-left font-normal"> </th>
-                <th className="px-2 py-2 text-right font-normal">{FEATURES[fx].label.slice(0, 5)}</th>
-                <th className="px-2 py-2 text-right font-normal">{FEATURES[fy].label.slice(0, 5)}</th>
+                <th className="px-2 py-2 text-right font-normal">{FEATURES[fx].label}</th>
+                <th className="px-2 py-2 text-right font-normal">{FEATURES[fy].label}</th>
               </tr>
             </thead>
             <tbody>

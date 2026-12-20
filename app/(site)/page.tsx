@@ -63,7 +63,7 @@ export default function Home() {
           <div className="animate-fade-up">
             <p className="inline-flex items-center gap-2 rounded-full border border-line-strong bg-surface/80 px-3 py-1.5 text-xs text-ink-2">
               <span className="size-1.5 rounded-full bg-signal animate-pulse-dot" />
-              {CHAPTERS.length} chapters · {ALL_LESSONS.length} lessons · {CHAPTERS.length} projects
+              {CHAPTERS.length} chapters · {ALL_LESSONS.filter((l) => l.lesson.kind === "lesson").length} lessons · {CHAPTERS.length} projects
             </p>
             <h1 className="mt-6 text-[2.75rem] leading-[1.02] font-semibold tracking-[-0.035em] text-balance text-ink sm:text-7xl">
               Understand AI by <span className="display text-signal italic">seeing</span> it.

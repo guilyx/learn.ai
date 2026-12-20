@@ -181,6 +181,7 @@ Conventions:
 
 - **Colour has meaning** across the whole course (`lib/palette.ts`, use `C.*`, never ad-hoc hex):
   `C.a` blue = class A / inputs / data · `C.b` coral = class B / error / loss · `C.signal` lime = the model, its prediction · `C.grad` amber = gradients, direction of change · `C.violet` = hidden / internal state.
+- Tiled cells (heatmaps, region shading, pixel grids): use opaque fills from `mix(colour, alpha)` in `lib/palette.ts` with `shapeRendering="crispEdges"`, not `opacity`. Overlapping translucent rects show grid seams.
 - SVG with a `viewBox` about 560 wide and `className="w-full"`, so it scales to phones. Canvas only when you need thousands of cells; size it with `useWidth` and devicePixelRatio.
 - Every visual must work with touch. Use `useSvgDrag` or pointer events, never mouse-only events.
 - Deterministic: the same seed every time, so the text can say "the dot in the top left".

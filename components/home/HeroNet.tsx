@@ -90,7 +90,7 @@ export function HeroNet() {
           img.data[k] = A[0] + (B[0] - A[0]) * p;
           img.data[k + 1] = A[1] + (B[1] - A[1]) * p;
           img.data[k + 2] = A[2] + (B[2] - A[2]) * p;
-          img.data[k + 3] = (0.08 + 0.22 * conf) * 255 * fade;
+          img.data[k + 3] = (0.05 + 0.13 * conf) * 255 * fade;
         }
       fctx.putImageData(img, 0, 0);
       ctx.clearRect(0, 0, size, size);

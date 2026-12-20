@@ -4,8 +4,8 @@ import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { CHAPTERS, LEVELS, LEVEL_ORDER, type Level } from "@/content/curriculum";
 import { progress, useHydrated, useProgress } from "@/lib/progress";
+import { LevelIcon } from "@/components/brand/LevelIcon";
 
-const GLYPH: Record<Level, string> = { explorer: "◐", builder: "⚙", researcher: "∂" };
 
 export function LevelPicker({ compact = false, navigate = false }: { compact?: boolean; navigate?: boolean }) {
   const p = useProgress();
@@ -42,7 +42,7 @@ export function LevelPicker({ compact = false, navigate = false }: { compact?: b
                 className="grid size-10 place-items-center rounded-2xl text-lg"
                 style={{ background: `${info.color}1a`, color: info.color }}
               >
-                {GLYPH[l]}
+                <LevelIcon level={l} className="size-5" />
               </span>
               {selected && (
                 <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ background: `${info.color}26`, color: info.color }}>

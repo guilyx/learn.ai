@@ -53,7 +53,7 @@ class PyRuntime {
 
   private ensureWorker() {
     if (this.worker) return this.worker;
-    const w = new Worker("/py-worker.js");
+    const w = new Worker("/py-worker.js", { type: "module" });
     w.onmessage = (e: MessageEvent) => this.onMessage(e.data);
     w.onerror = () => this.set("error", "Python failed to load. Check your connection and retry.");
     this.worker = w;

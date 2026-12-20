@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Axes, Legend, Readout, Segmented, Slider, VizFrame, scaleLinear } from "@/components/viz/kit";
-import { C } from "@/lib/palette";
+import { C, mix } from "@/lib/palette";
 import { FEATURES, FRUIT_COLOR, makeFruits, nearest, toUnit, vote, type Fruit } from "./fruits";
 
 /**
@@ -81,7 +81,7 @@ export function OverfitDemo({ initialK = 1, showCurve = true }: { initialK?: num
     >
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="k-NN decision regions with training and test points">
         {cells.map((c) => (
-          <rect key={`${c.i}-${c.j}`} x={M.l + c.i * cw} y={H - M.b - (c.j + 1) * chh} width={cw + 0.5} height={chh + 0.5} fill={FRUIT_COLOR[c.kind]} opacity={0.14} />
+          <rect key={`${c.i}-${c.j}`} x={M.l + c.i * cw} y={H - M.b - (c.j + 1) * chh} width={cw + 0.5} height={chh + 0.5} fill={mix(FRUIT_COLOR[c.kind], 0.14)} shapeRendering="crispEdges" />
         ))}
         <Axes x={fx} y={fy} xLabel="Weight (g)" yLabel="Sweetness" grid={false} />
         {show !== "test" &&
@@ -112,8 +112,8 @@ export function OverfitDemo({ initialK = 1, showCurve = true }: { initialK?: num
           <svg viewBox={`0 0 ${CW} ${CH}`} className="w-full" role="img" aria-label="Accuracy against k">
             <rect x={kx(1)} y={cm.t} width={kx(5) - kx(1)} height={CH - cm.t - cm.b} fill={C.b} opacity={0.06} />
             <rect x={kx(33)} y={cm.t} width={kx(59) - kx(33)} height={CH - cm.t - cm.b} fill={C.violet} opacity={0.06} />
-            <text x={kx(1) + 4} y={cm.t + 12} fontSize={10} fill={C.b} opacity={0.9}>memorising</text>
-            <text x={kx(59) - 4} y={cm.t + 12} fontSize={10} fill={C.violet} textAnchor="end" opacity={0.9}>too simple</text>
+            <text x={kx(1) + 5} y={CH - cm.b - 8} fontSize={10} fill={C.b}>memorising</text>
+            <text x={kx(59) - 5} y={CH - cm.b - 8} fontSize={10} fill={C.violet} textAnchor="end">too simple</text>
             <Axes x={kx} y={ay} xLabel="k" yTicks={[0.5, 0.75, 1]} xTicks={[1, 11, 21, 31, 41, 51, 59]} yFormat={(v) => `${Math.round(v * 100)}%`} />
             <path d={path("train")} fill="none" stroke={C.a} strokeWidth={2} />
             <path d={path("test")} fill="none" stroke={C.signal} strokeWidth={2.5} />

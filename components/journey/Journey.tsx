@@ -38,7 +38,7 @@ export function Journey({ available }: { available: string[] }) {
         <div className="card flex flex-col justify-center gap-3 px-5 py-4">
           <div className="flex items-baseline justify-between text-sm">
             <span className="text-ink-2">
-              <span className="font-mono text-ink">{doneCount}</span> of {ALL_LESSONS.length} lessons done
+              <span className="font-mono text-ink">{doneCount}</span> of {ALL_LESSONS.length} lessons &amp; projects done
             </span>
             <span className="font-mono text-ink-3">{Math.round((doneCount / ALL_LESSONS.length) * 100)}%</span>
           </div>

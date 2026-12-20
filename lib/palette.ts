@@ -36,6 +36,14 @@ export function withAlpha(hex: string, alpha: number) {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }
 
+/** Blend a colour over the surface into an opaque hex (avoids seams when tiling cells). */
+export function mix(hex: string, alpha: number, over: string = C.surface) {
+  const a = parseInt(hex.slice(1), 16);
+  const b = parseInt(over.slice(1), 16);
+  const ch = (s: number) => Math.round(((a >> s) & 255) * alpha + ((b >> s) & 255) * (1 - alpha));
+  return `#${((1 << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).slice(1)}`;
+}
+
 /** Syntax colours shared by static code (Shiki) and the live editor (CodeMirror). */
 export const CODE = {
   fg: "#e4e4df",

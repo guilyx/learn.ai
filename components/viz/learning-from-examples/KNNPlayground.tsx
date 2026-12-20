@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import { Axes, Legend, Readout, Slider, VizButton, VizFrame, clamp, scaleLinear, useSvgDrag } from "@/components/viz/kit";
-import { C } from "@/lib/palette";
+import { C, mix } from "@/lib/palette";
 import { FEATURES, FRUIT_COLOR, FRUIT_EMOJI, makeFruits, nearest, toUnit, vote } from "./fruits";
 
 /**
@@ -93,8 +93,8 @@ export function KNNPlayground({
             y={H - M.b - (c.y + 1) * ch}
             width={cw + 0.5}
             height={ch + 0.5}
-            fill={FRUIT_COLOR[c.kind]}
-            opacity={0.07 + 0.13 * c.conf}
+            fill={mix(FRUIT_COLOR[c.kind], 0.07 + 0.13 * c.conf)}
+            shapeRendering="crispEdges"
           />
         ))}
         <Axes x={fx} y={fy} xLabel="Weight (g)" yLabel="Sweetness" grid={!regions} />

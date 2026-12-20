@@ -1,0 +1,138 @@
+## The *parrot* problem
+
+At the end of the last lesson, a k = 1 model scored 100% on the fruits it had stored. Sounds great. It isn't.
+
+Imagine a student who memorises last year's exam answers word for word. Give them last year's exam and they score 100%. Give them a new exam and they're lost. They didn't learn the subject. They learned the answer sheet.
+
+A model can do exactly the same thing. Scoring well on data it has already seen proves nothing.
+
+<KeyIdea>
+What we actually care about is how a model does on examples it has *never seen*.
+</KeyIdea>
+
+---
+
+## Hold some data *back*
+
+The fix is simple and strict. Before training, split your labelled data in two:
+
+- a **training set** the model learns from,
+- a **test set** you lock away and only use at the very end, to grade it.
+
+The test set plays the role of the new exam. Below, 60 fruits are used for training (filled dots) and 30 are held back for testing (rings).
+
+<OverfitDemo initialK={1} showCurve={false} />
+
+With k = 1, look at the training fruits: the model gets every single one right. Now switch to **Test** and count the dashed red circles. Those are fruits it has never seen and gets wrong.
+
+---
+
+## Find the *sweet spot*
+
+Now slide k all the way from 1 to 59 and watch both scores.
+
+<OverfitDemo initialK={1} />
+
+Three zones appear:
+
+- **k = 1 (memorising):** 100% on training fruits, 90% on new ones. The boundary wraps around every odd fruit, including the ones that are just noise.
+- **k around 7–13 (learning):** training accuracy drops to the mid-80s, but test accuracy climbs, peaking at 97%. The model has stopped chasing quirks and captured the real pattern.
+- **k = 33 and up (too simple):** the basket has more apples than lemons, so the vote is always "apple". Both scores sink to about 70%.
+
+<Predict
+  question="The test basket has 21 apples and 9 lemons. A model that answers 'apple' for everything would score what on it?"
+  min={0}
+  max={100}
+  step={1}
+  unit="%"
+  answer={70}
+  tolerance={4}
+  explain="21 out of 30 is 70%. That's exactly where the curve flattens for large k. Always compare against a dumb baseline like this: a model that can't beat it hasn't learned anything."
+/>
+
+---
+
+## Two ways to *fail*
+
+These two failure modes have names you'll hear everywhere:
+
+| | **Overfitting** | **Underfitting** |
+| --- | --- | --- |
+| What happens | Memorises noise | Ignores the pattern |
+| Training score | Very high | Low |
+| Test score | Noticeably lower | Also low |
+| In k-NN | k too small | k too large |
+| Student version | Memorised the answer sheet | Didn't study at all |
+
+The goal is **generalisation**: doing well on new data. Training accuracy alone can't tell you if you've got it. Only held-out data can.
+
+<Analogy title="Tailoring a suit">
+A suit tailored to every crease of how you stood on one particular day fits perfectly for that one pose and badly the moment you move. A suit in a single "one size fits all" shape fits nobody. A good tailor fits the shape of your body, not the shape of that afternoon.
+</Analogy>
+
+<UnderTheHood title="Validation sets and cross-validation">
+If you try 30 values of k and pick the one with the best test score, you've used the test set to make a decision. It's no longer an unseen exam, and its score will be slightly too optimistic.
+
+The standard fix is a three-way split: **train** to fit, **validation** to choose settings like k (these are called **hyperparameters**), **test** once at the end. With little data, **k-fold cross-validation** rotates which slice plays validation and averages the results.
+
+In this lesson we pick k by looking at the test curve, to keep things visual. In the project, and in real work, don't.
+</UnderTheHood>
+
+<DeepDive title="The bias–variance trade-off">
+For squared error, a model's expected test error splits into three parts:
+
+$$
+\mathbb{E}\big[(y - \hat f(x))^2\big] = \underbrace{\text{Bias}[\hat f(x)]^2}_{\text{too simple}} + \underbrace{\text{Var}[\hat f(x)]}_{\text{too jumpy}} + \underbrace{\sigma^2}_{\text{noise}}
+$$
+
+Small k means low bias but high variance: a different training sample would give a very different boundary. Large k means low variance but high bias. The noise term $\sigma^2$ can't be beaten by any model: some fruits really are ambiguous.
+
+Modern deep networks complicate this picture: very large models can fit training data perfectly and still generalise well ("double descent"). The trade-off is a guide, not a law.
+</DeepDive>
+
+---
+
+## Rules for honest *measurement*
+
+<Quiz
+  question="You trained a model, checked it on the test set, tweaked it, checked again, and repeated this 50 times. The final test score is 96%. What's the problem?"
+  options={[
+    "Nothing. 96% is a great score.",
+    "The test set has effectively been used for training, so 96% is probably too optimistic.",
+    "50 tries is too few to find the best model.",
+    "The model must be underfitting.",
+  ]}
+  answer={1}
+  feedback={[
+    "The number looks great, but how it was reached matters. Each tweak was chosen because it scored well on the test set.",
+    null,
+    "More tries would make the problem worse, not better.",
+    "Nothing here suggests underfitting. The issue is with the measurement, not the model.",
+  ]}
+  explain="Every time you adjust a model based on test results, a little information about the test set leaks into it. After 50 rounds, the model has been tuned to that specific test set. Keep a validation set for tweaking and touch the test set once."
+/>
+
+<Callout kind="warn" title="Three habits that save you">
+
+1. Split before you look. Decide the test set first.
+2. Never train on test data, not even "just a little".
+3. Always compare with a dumb baseline, like "always predict the most common answer".
+
+</Callout>
+
+---
+
+## Chapter *recap*
+
+You now have the core loop of machine learning:
+
+<Recap>
+
+- Machine learning finds rules **from examples** instead of writing them by hand.
+- Examples become **points**, described by **features**. Patterns become shapes.
+- **k-NN** classifies a point by letting its k nearest neighbours vote.
+- A model is judged on **data it hasn't seen**. Too flexible overfits, too rigid underfits.
+
+</Recap>
+
+Time to build it. In the project you'll write k-NN from scratch in Python, grade it honestly, and fix a hidden flaw.
