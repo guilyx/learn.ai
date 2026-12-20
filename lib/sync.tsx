@@ -27,7 +27,7 @@ async function push(s: ProgressState) {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     credentials: "same-origin",
-    body: JSON.stringify({ level: s.level, completed: s.completed, last: s.last }),
+    body: JSON.stringify({ level: s.level, completed: s.completed, last: s.last, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
     keepalive: true,
   });
   if (!res.ok) throw new Error(String(res.status));

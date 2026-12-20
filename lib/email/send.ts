@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
-import type { EmailPrefs } from "@/lib/db/schema";
+import { prefsOf, type EmailPrefs } from "@/lib/db/schema";
 import { env } from "@/lib/server/env";
 import { hmac, newId, safeEqual } from "@/lib/auth/crypto";
 import type { Email, TemplateName } from "./templates";
@@ -21,6 +21,8 @@ export async function sendEmail({
   template,
   email,
   unsubscribeUrl,
+  category = "transactional",
+  campaignId = null,
 }: {
   to: string;
   userId?: string | null;
@@ -28,6 +30,8 @@ export async function sendEmail({
   email: Email;
   /** for non-transactional mail: adds List-Unsubscribe headers (one-click, RFC 8058) */
   unsubscribeUrl?: string;
+  category?: string;
+  campaignId?: string | null;
 }) {
   const db = await getDb();
   const id = newId();
@@ -70,18 +74,24 @@ export async function sendEmail({
   } else if (env.emailTransport === "file") {
     const dir = process.env.EMAIL_OUTBOX_DIR ?? path.join(process.cwd(), ".data", "outbox");
     await fs.mkdir(dir, { recursive: true });
-    await fs.writeFile(path.join(dir, `${Date.now()}-${id}.json`), JSON.stringify({ to, template, ...email }, null, 2));
+    // A fake provider id lets tests drive the delivery webhooks end to end.
+    providerId = `file_${id}`;
+    await fs.writeFile(path.join(dir, `${Date.now()}-${id}.json`), JSON.stringify({ id, providerId, to, template, category, ...email }, null, 2));
   } else {
     console.info(`\n✉️  [email:${template}] to ${to}\n   ${email.subject}\n   ${email.text.split("\n").join("\n   ")}\n`);
   }
 
-  await db.insert(schema.emails).values({ id, userId: userId ?? null, to, template, subject: email.subject, status, providerId, error });
-  return { status, error };
+  await db
+    .insert(schema.emails)
+    .values({ id, userId: userId ?? null, to, template, subject: email.subject, status, providerId, error, category, campaignId });
+  return { id, status, error };
 }
 
 /* ───────────── unsubscribe links ───────────── */
 
+/** Categories a learner can switch off (transactional mail can't be). */
 export type EmailCategory = keyof EmailPrefs;
+export const OPTIONAL_CATEGORIES: EmailCategory[] = ["progress", "nudges", "news", "reminders", "plan"];
 
 const sign = (userId: string, category: string) => hmac(`unsub:${userId}:${category}`);
 
@@ -91,7 +101,7 @@ export function unsubscribeUrl(origin: string, userId: string, category: EmailCa
 }
 
 export function verifyUnsubscribe(userId: string, category: string, sig: string) {
-  return ["progress", "nudges", "news"].includes(category) && safeEqual(sign(userId, category), sig);
+  return (OPTIONAL_CATEGORIES as string[]).includes(category) && safeEqual(sign(userId, category), sig);
 }
 
 export async function unsubscribe(userId: string, category: EmailCategory) {
@@ -100,7 +110,7 @@ export async function unsubscribe(userId: string, category: EmailCategory) {
   if (!u) return false;
   await db
     .update(schema.users)
-    .set({ emailPrefs: { ...u.emailPrefs, [category]: false } })
+    .set({ emailPrefs: { ...prefsOf(u.emailPrefs), [category]: false } })
     .where(eq(schema.users.id, userId));
   return true;
 }

@@ -5,8 +5,9 @@ import { assertSameOrigin, requestOrigin } from "@/lib/auth/request";
 import { requireUser } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { ALL_LESSONS, CHAPTERS, LEVEL_ORDER, lessonId } from "@/content/curriculum";
-import { sendEmail, unsubscribeUrl } from "@/lib/email/send";
-import { chapterComplete } from "@/lib/email/templates";
+import { enqueue, processQueue, type Payload } from "@/lib/email/queue";
+import { emailOrigin } from "@/lib/email/origin";
+import { prefsOf } from "@/lib/db/schema";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +34,7 @@ const schemaIn = z.object({
   level: z.enum(LEVEL_ORDER as [string, ...string[]]).nullable().optional(),
   completed: z.record(z.string().max(80), z.number().int().positive()),
   last: z.object({ id: z.string().max(80), step: z.number().int().min(0).max(100), at: z.number().int().positive() }).nullable().optional(),
+  timezone: z.string().max(64).optional(),
 });
 
 export const PUT = route(async (req: Request) => {
@@ -56,6 +58,14 @@ export const PUT = route(async (req: Request) => {
   if (input.level !== undefined && input.level !== user.level) {
     await db.update(schema.users).set({ level: input.level }).where(eq(schema.users.id, user.id));
   }
+  if (input.timezone && input.timezone !== user.timezone) {
+    try {
+      new Intl.DateTimeFormat("en-GB", { timeZone: input.timezone });
+      await db.update(schema.users).set({ timezone: input.timezone }).where(eq(schema.users.id, user.id));
+    } catch {
+      /* not a real time zone: ignore */
+    }
+  }
   if (input.last && KNOWN.has(input.last.id)) {
     const [ls] = await db.select().from(schema.learnerState).where(eq(schema.learnerState.userId, user.id)).limit(1);
     if (!ls?.last || ls.last.at < input.last.at) {
@@ -66,27 +76,22 @@ export const PUT = route(async (req: Request) => {
     }
   }
 
-  // A newly finished project means a finished chapter: send a short note (if they want it).
+  // A newly finished project means a finished chapter: queue a short note (if they want it).
   const projects = added.filter((id) => id.endsWith("/project"));
-  if (projects.length && user.emailPrefs.progress) {
-    const origin = await requestOrigin();
+  if (projects.length && prefsOf(user.emailPrefs).progress) {
+    const origin = await emailOrigin();
     for (const id of projects) {
       const ch = CHAPTERS.find((c) => lessonId(c.slug, "project") === id);
       if (!ch) continue;
       const nextCh = CHAPTERS.find((c) => c.number === ch.number + 1);
-      await sendEmail({
-        to: user.email,
-        userId: user.id,
-        template: "chapterComplete",
-        unsubscribeUrl: unsubscribeUrl(origin, user.id, "progress"),
-        email: chapterComplete({
-          number: ch.number,
-          title: ch.title,
-          next: nextCh ? { title: `Chapter ${nextCh.number}: ${nextCh.title}`, url: `${origin}/learn/${nextCh.slug}` } : undefined,
-          unsubscribeUrl: unsubscribeUrl(origin, user.id, "progress"),
-        }),
-      });
+      const payload: Payload<"chapterComplete"> = {
+        number: ch.number,
+        title: ch.title,
+        next: nextCh ? { title: `Chapter ${nextCh.number}: ${nextCh.title}`, url: `${origin}/learn/${nextCh.slug}` } : undefined,
+      };
+      await enqueue({ userId: user.id, to: user.email, template: "chapterComplete", category: "progress", payload, dedupeKey: `chapter:${user.id}:${ch.slug}` });
     }
+    await processQueue({ origin, limit: 10 });
   }
   return json(await readState(user.id));
 });

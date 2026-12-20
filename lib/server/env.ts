@@ -29,4 +29,8 @@ export const env = {
   /** "resend" when a key is set; otherwise "log" (console + database), or "file" for tests. */
   emailTransport: (process.env.EMAIL_TRANSPORT ?? (process.env.RESEND_API_KEY ? "resend" : "log")) as "resend" | "log" | "file",
   cronSecret: process.env.CRON_SECRET ?? "",
+  /** Resend webhook signing secret (whsec_…), for delivery, bounce and complaint events. */
+  resendWebhookSecret: process.env.RESEND_WEBHOOK_SECRET ?? "",
+  /** Let normal site traffic run the email scheduler (at most once a minute). On by default. */
+  tickOnTraffic: process.env.EMAIL_TICK_ON_TRAFFIC !== "0",
 };

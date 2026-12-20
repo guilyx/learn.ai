@@ -12,11 +12,24 @@ export type EmailPrefs = {
   progress: boolean;
   /** gentle nudges after a week away */
   nudges: boolean;
-  /** occasional news about new chapters */
+  /** occasional news about new chapters (and admin campaigns) */
   news: boolean;
+  /** study reminders at the time the learner picked */
+  reminders?: boolean;
+  /** "your week" plan email on Monday mornings */
+  plan?: boolean;
 };
 
-export const DEFAULT_EMAIL_PREFS: EmailPrefs = { progress: true, nudges: true, news: true };
+export const DEFAULT_EMAIL_PREFS: Required<EmailPrefs> = { progress: true, nudges: true, news: true, reminders: true, plan: true };
+
+/** Older rows predate some keys: fill them in. */
+export const prefsOf = (p: EmailPrefs | null | undefined): Required<EmailPrefs> => ({ ...DEFAULT_EMAIL_PREFS, ...(p ?? {}) });
+
+/** A learner's study rhythm. days: 0 = Sunday … 6 = Saturday. reminderTime: "HH:MM" local, or null. */
+export type StudyPlan = { days: number[]; minutes: number; reminderTime: string | null; startedAt: number };
+
+/** What every email is, for preferences and unsubscribe. transactional mail ignores preferences. */
+export type EmailCategory = "transactional" | "progress" | "nudges" | "news" | "reminders" | "plan";
 
 /* ───────────── people ───────────── */
 
@@ -31,6 +44,12 @@ export const users = pgTable("users", {
   emailVerifiedAt: ts("email_verified_at"),
   emailPrefs: jsonb("email_prefs").$type<EmailPrefs>().notNull().default(DEFAULT_EMAIL_PREFS),
   theme: text("theme"),
+  /** IANA time zone from the browser, e.g. "Europe/Paris"; used for reminders and plans */
+  timezone: text("timezone"),
+  studyPlan: jsonb("study_plan").$type<StudyPlan>(),
+  /** set when an address hard-bounces or marks us as spam: only transactional mail goes out after that */
+  emailSuppressedAt: ts("email_suppressed_at"),
+  emailSuppressedReason: text("email_suppressed_reason"),
   createdAt: ts("created_at").notNull().defaultNow(),
   lastSeenAt: ts("last_seen_at"),
   lastNudgeAt: ts("last_nudge_at"),
@@ -187,10 +206,82 @@ export const emails = pgTable(
     status: text("status").notNull(),
     providerId: text("provider_id"),
     error: text("error"),
+    category: text("category"),
+    campaignId: text("campaign_id"),
+    /** filled in by Resend webhooks */
+    deliveredAt: ts("delivered_at"),
+    openedAt: ts("opened_at"),
+    clickedAt: ts("clicked_at"),
+    bouncedAt: ts("bounced_at"),
+    complainedAt: ts("complained_at"),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
-  (t) => [index("emails_created_idx").on(t.createdAt)],
+  (t) => [index("emails_created_idx").on(t.createdAt), index("emails_provider_idx").on(t.providerId), index("emails_campaign_idx").on(t.campaignId)],
 );
+
+/**
+ * The outbox. Everything that isn't a sign-in code goes through here: reminders, plans,
+ * digests, nudges, campaigns. A worker (the "tick") sends what's due, with retries.
+ * dedupeKey makes scheduling idempotent, e.g. "reminder:<user>:2026-12-21".
+ */
+export const emailQueue = pgTable(
+  "email_queue",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").references(() => users.id, { onDelete: "cascade" }),
+    to: text("to").notNull(),
+    template: text("template").notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}),
+    category: text("category").notNull(),
+    sendAt: ts("send_at").notNull().defaultNow(),
+    /** queued | sending | sent | failed | skipped | cancelled */
+    status: text("status").notNull().default("queued"),
+    attempts: integer("attempts").notNull().default(0),
+    lastError: text("last_error"),
+    dedupeKey: text("dedupe_key").unique(),
+    campaignId: text("campaign_id"),
+    emailId: text("email_id"),
+    lockedAt: ts("locked_at"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("email_queue_due_idx").on(t.status, t.sendAt), index("email_queue_campaign_idx").on(t.campaignId)],
+);
+
+/** Audience for a campaign. Every field narrows it; empty = all learners who allow the category. */
+export type Audience = {
+  levels?: string[];
+  /** seen in the last N days */
+  activeWithinDays?: number;
+  /** not seen for at least N days */
+  inactiveForDays?: number;
+  /** finished this chapter's project */
+  finishedChapter?: string;
+  /** hasn't finished any lesson yet */
+  notStarted?: boolean;
+  /** signed up within the last N days */
+  joinedWithinDays?: number;
+};
+
+/** One-off emails written in the admin (announcements, new chapters…). */
+export const campaigns = pgTable("campaigns", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  subject: text("subject").notNull(),
+  preheader: text("preheader").notNull().default(""),
+  /** light markdown: paragraphs, **bold**, *italic*, [links](https://…), "- " lists, [[Button label|https://…]], {{name}} */
+  body: text("body").notNull().default(""),
+  audience: jsonb("audience").$type<Audience>().notNull().default({}),
+  category: text("category").notNull().default("news"),
+  /** draft | scheduled | sending | sent | cancelled */
+  status: text("status").notNull().default("draft"),
+  scheduledAt: ts("scheduled_at"),
+  sentAt: ts("sent_at"),
+  recipients: integer("recipients").notNull().default(0),
+  createdBy: text("created_by"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});
 
 /** Fixed-window rate limits. */
 export const rateLimits = pgTable("rate_limits", {

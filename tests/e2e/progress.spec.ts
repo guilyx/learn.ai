@@ -1,5 +1,13 @@
 import { test, expect } from "@playwright/test";
-import { emailSignIn, me, outbox, uniqueEmail } from "./helpers";
+
+/** ISO time of the coming Monday at hh:00 UTC. */
+function nextMondayAt(h: number) {
+  const d = new Date();
+  d.setUTCDate(d.getUTCDate() + ((8 - d.getUTCDay()) % 7 || 7));
+  d.setUTCHours(h, 0, 0, 0);
+  return d.toISOString();
+}
+import { emailSignIn, me, outbox, tick, uniqueEmail } from "./helpers";
 
 test("progress follows the learner across devices; emails and unsubscribe work", async ({ browser }) => {
   const email = uniqueEmail("sync");
@@ -37,9 +45,9 @@ test("progress follows the learner across devices; emails and unsubscribe work",
   await expect(a.getByText("Signed out everywhere else.")).toBeVisible();
   expect((await me(b)).user).toBeNull();
 
-  // Weekly digest + unsubscribe.
-  const cron = await a.evaluate(() => fetch("/api/cron/digest").then((r) => r.json()));
-  expect(cron.sent).toBeGreaterThan(0);
+  // Weekly digest (Monday morning, learner without a plan) + unsubscribe.
+  const t = await tick(a, nextMondayAt(10));
+  expect(t.scheduled.digests).toBeGreaterThan(0);
   const digest = outbox().filter((m) => m.to === email && m.template === "weeklyDigest").pop()!;
   const link = digest.text.match(/https?:\/\/\S+email\/unsubscribe\S+/)![0];
   await a.goto(link);

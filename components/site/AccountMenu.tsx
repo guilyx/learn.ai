@@ -56,6 +56,7 @@ export function AccountMenu() {
           <p className="truncate px-3 pt-2 pb-2 text-xs text-ink-3">{user.email}</p>
           {[
             { href: "/learn", label: "Your journey" },
+            { href: "/plan", label: "Study plan & reminders" },
             { href: "/account", label: "Account & passkeys" },
             ...(user.role === "admin" ? [{ href: "/admin", label: "Admin" }] : []),
           ].map((l) => (

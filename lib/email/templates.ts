@@ -176,5 +176,125 @@ export function comeBack({ lessonTitle, url, unsubscribeUrl }: { lessonTitle: st
   };
 }
 
-export const TEMPLATES = { signInCode, welcome, newSignIn, chapterComplete, weeklyDigest, comeBack } as const;
+/* ───────────── plans + reminders ───────────── */
+
+type PlanLesson = { title: string; minutes: number; url: string; project?: boolean };
+type PlanSession = { label: string; minutes: number; lessons: PlanLesson[] };
+
+const sessionsHtml = (sessions: PlanSession[]) =>
+  sessions
+    .map(
+      (s) =>
+        `<tr><td style="padding:12px 0;border-top:1px solid ${P.line};vertical-align:top;width:92px;font:600 13px/1.4 -apple-system,Helvetica,Arial,sans-serif;color:${P.ink};">${esc(s.label)}<div style="font-weight:400;color:${P.ink3};">${s.minutes} min</div></td><td style="padding:12px 0;border-top:1px solid ${P.line};font-size:14px;line-height:1.5;">${s.lessons
+          .map((l) => `<a href="${esc(l.url)}" style="color:${P.ink};text-decoration:none;">${l.project ? "★ " : ""}${esc(l.title)}</a> <span style="color:${P.ink3};">· ${l.minutes} min</span>`)
+          .join("<br>")}</td></tr>`,
+    )
+    .join("");
+const sessionsText = (sessions: PlanSession[]) =>
+  sessions.map((s) => `${s.label} (${s.minutes} min)\n${s.lessons.map((l) => `  - ${l.title} (${l.minutes} min)`).join("\n")}`).join("\n\n");
+
+/** A study plan: sent when the learner asks, and as "your week" every Monday. */
+export function studyPlan({
+  kind,
+  sessions,
+  finishDate,
+  done,
+  total,
+  lastWeek,
+  planUrl,
+  unsubscribeUrl,
+}: {
+  kind: "new" | "weekly";
+  sessions: PlanSession[];
+  finishDate: string | null;
+  done: number;
+  total: number;
+  /** lessons finished in the last 7 days (weekly only) */
+  lastWeek?: number;
+  planUrl: string;
+  unsubscribeUrl?: string;
+}): Email {
+  const lessons = sessions.reduce((n, s) => n + s.lessons.length, 0);
+  const subject =
+    kind === "new"
+      ? "Your learn.ai plan"
+      : sessions.length
+        ? `Your week: ${sessions.length} session${sessions.length === 1 ? "" : "s"}, ${lessons} lesson${lessons === 1 ? "" : "s"}`
+        : "Your week on learn.ai";
+  const intro =
+    kind === "new"
+      ? "Here's your plan. Each session fits the time you picked, in course order. If you miss a day, nothing breaks: next week's plan picks up from where you are."
+      : `${lastWeek ? `Last week you finished ${lastWeek} lesson${lastWeek === 1 ? "" : "s"}. ` : ""}Here's this week, based on where you are now.`;
+  return {
+    subject,
+    text: `${intro}\n\n${sessionsText(sessions)}\n\n${finishDate ? `At this pace you'll finish on ${finishDate}. ` : ""}Progress: ${done} of ${total}.\n\nChange your plan: ${planUrl}${unsubscribeUrl ? `\nStop plan emails: ${unsubscribeUrl}` : ""}`,
+    html: layout({
+      preheader: finishDate ? `At this pace you finish on ${finishDate}.` : intro,
+      body:
+        `<p style="margin:0 0 8px;font:600 11px/1 -apple-system,Helvetica,Arial,sans-serif;letter-spacing:2px;text-transform:uppercase;color:${P.signal};">${kind === "new" ? "Your plan" : "This week"}</p>` +
+        h1(kind === "new" ? "Ten minutes at a time adds up" : esc(subject)) +
+        p(intro) +
+        (sessions.length
+          ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:4px 0 20px;">${sessionsHtml(sessions)}</table>`
+          : p("Nothing scheduled this week.")) +
+        (finishDate ? p(`At this pace you'll finish the course on <strong style="color:${P.ink};">${esc(finishDate)}</strong>. You've done ${done} of ${total}.`) : "") +
+        button(planUrl, kind === "new" ? "Open your plan" : "Start this week"),
+      footer: unsubscribeUrl ? unsubFooter(unsubscribeUrl, "plan emails") : undefined,
+    }),
+  };
+}
+
+/** The reminder at the time the learner picked. */
+export function studyReminder({
+  name,
+  lesson,
+  sessionMinutes,
+  planUrl,
+  unsubscribeUrl,
+}: {
+  name?: string | null;
+  lesson: { title: string; chapter: string; minutes: number; url: string };
+  sessionMinutes: number;
+  planUrl: string;
+  unsubscribeUrl: string;
+}): Email {
+  const hi = name ? `${esc(name)}, it's` : "It's";
+  return {
+    subject: `Your ${sessionMinutes} minutes: ${lesson.title}`,
+    text: `${name ? `${name}, it's` : "It's"} time for today's session (${sessionMinutes} min).\n\nNext up: ${lesson.title} (${lesson.chapter}, ${lesson.minutes} min)\n${lesson.url}\n\nChange the time or days: ${planUrl}\nStop reminders: ${unsubscribeUrl}`,
+    html: layout({
+      preheader: `Next up: ${lesson.title}, ${lesson.minutes} minutes.`,
+      body:
+        h1(`${hi} learning time`) +
+        p(`You set aside ${sessionMinutes} minutes for today. Next up:`) +
+        `<div style="margin:0 0 20px;padding:16px 18px;background:${P.surface2};border-radius:14px;"><div style="font:600 17px/1.3 -apple-system,Helvetica,Arial,sans-serif;color:${P.ink};">${esc(lesson.title)}</div><div style="font-size:13px;color:${P.ink3};margin-top:4px;">${esc(lesson.chapter)} · ${lesson.minutes} min</div></div>` +
+        button(lesson.url, "Start the lesson") +
+        `<p style="margin:0;font-size:13px;color:${P.ink3};"><a href="${esc(planUrl)}" style="color:${P.ink3};">Change the time or days</a></p>`,
+      footer: unsubFooter(unsubscribeUrl, "study reminders you set up"),
+    }),
+  };
+}
+
+/** Admin-written campaign. Body is already rendered from the safe markdown. */
+export function campaign({
+  subject,
+  preheader,
+  html,
+  text,
+  unsubscribeUrl,
+}: {
+  subject: string;
+  preheader: string;
+  html: string;
+  text: string;
+  unsubscribeUrl?: string;
+}): Email {
+  return {
+    subject,
+    text: `${text}${unsubscribeUrl ? `\n\n--\nTurn off these emails: ${unsubscribeUrl}` : ""}`,
+    html: layout({ preheader: preheader || subject, body: html, footer: unsubscribeUrl ? unsubFooter(unsubscribeUrl, "news from learn.ai") : undefined }),
+  };
+}
+
+export const TEMPLATES = { signInCode, welcome, newSignIn, chapterComplete, weeklyDigest, comeBack, studyPlan, studyReminder, campaign } as const;
 export type TemplateName = keyof typeof TEMPLATES;

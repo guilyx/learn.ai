@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { and, eq, gt } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
+import { prefsOf } from "@/lib/db/schema";
 import { randomToken, sha256 } from "./crypto";
 import { userAgent } from "./request";
 import { env } from "@/lib/server/env";
@@ -124,7 +125,7 @@ export function publicUser(user: User, passkeyCount: number) {
     level: user.level,
     role: isAdmin(user) ? "admin" : "learner",
     passkeys: passkeyCount,
-    emailPrefs: user.emailPrefs,
+    emailPrefs: prefsOf(user.emailPrefs),
   };
 }
 export type PublicUser = ReturnType<typeof publicUser>;

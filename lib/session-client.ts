@@ -14,7 +14,7 @@ export interface ClientUser {
   level: string | null;
   role: string;
   passkeys: number;
-  emailPrefs: { progress: boolean; nudges: boolean; news: boolean };
+  emailPrefs: { progress: boolean; nudges: boolean; news: boolean; reminders?: boolean; plan?: boolean };
 }
 
 type State = { status: "loading" | "signed-in" | "signed-out"; user: ClientUser | null };

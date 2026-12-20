@@ -15,7 +15,7 @@ export interface AccountData {
   level: Level | null;
   role: string;
   createdAt: string;
-  emailPrefs: { progress: boolean; nudges: boolean; news: boolean };
+  emailPrefs: { progress: boolean; nudges: boolean; news: boolean; reminders: boolean; plan: boolean };
   completed: number;
   total: number;
   passkeys: { id: string; name: string; createdAt: string; lastUsedAt: string | null; backedUp: boolean }[];
@@ -276,10 +276,20 @@ export function AccountView({ data }: { data: AccountData }) {
         )}
       </Section>
 
-      <Section title="Emails" hint="Sign-in codes and security alerts always come through. Everything else is up to you.">
+      <Section
+        title="Emails"
+        hint={
+          <>
+            Sign-in codes and security alerts always come through. Everything else is up to you. Set your days and reminder time on{" "}
+            <a href="/plan" className="text-signal underline underline-offset-2">your plan</a>.
+          </>
+        }
+      >
         <div className="divide-y divide-line">
           {(
             [
+              ["reminders", "Study reminders", "At the time you picked on your plan, on your study days."],
+              ["plan", "Your week", "Monday morning: this week's lessons from your plan."],
               ["progress", "Progress", "When you finish a chapter, plus a short weekly summary while you're learning."],
               ["nudges", "Reminders", "At most one nudge if you've been away for a week mid-lesson."],
               ["news", "New chapters", "Occasional news when new content lands."],

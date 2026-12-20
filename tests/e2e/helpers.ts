@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 
 const outboxDir = () => path.resolve(process.env.E2E_OUTBOX ?? ".data/outbox");
 
-export type Mail = { to: string; template: string; subject: string; text: string };
+export type Mail = { id: string; providerId: string; to: string; template: string; category: string; subject: string; text: string };
 
 export function outbox(): Mail[] {
   const dir = outboxDir();
@@ -50,3 +50,14 @@ export async function emailSignIn(page: Page, email: string, { declinePasskey = 
     await page.waitForURL("**/learn");
   }
 }
+
+/** Run the email scheduler at a simulated moment. */
+export const tick = (page: Page, now: string) =>
+  page.evaluate((n) => fetch(`/api/cron/tick?now=${encodeURIComponent(n)}`).then((r) => r.json()), now) as Promise<{
+    ran: boolean;
+    scheduled: Record<string, number>;
+    sent: number;
+    skipped: number;
+  }>;
+
+export const mailsTo = (to: string, template?: string) => outbox().filter((m) => m.to === to && (!template || m.template === template));

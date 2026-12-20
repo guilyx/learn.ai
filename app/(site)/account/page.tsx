@@ -4,6 +4,7 @@ import { requireUserPage } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { ALL_LESSONS, type Level } from "@/content/curriculum";
 import { AccountView } from "@/components/account/AccountView";
+import { prefsOf } from "@/lib/db/schema";
 
 export const metadata: Metadata = { title: "Your account", robots: { index: false } };
 export const dynamic = "force-dynamic";
@@ -42,7 +43,7 @@ export default async function AccountPage() {
           level: (user.level as Level | null) ?? null,
           role: user.role,
           createdAt: user.createdAt.toISOString(),
-          emailPrefs: user.emailPrefs,
+          emailPrefs: prefsOf(user.emailPrefs),
           completed: Number(done[0]?.n ?? 0),
           total: ALL_LESSONS.length,
           passkeys: passkeys.map((p) => ({
