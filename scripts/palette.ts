@@ -45,7 +45,8 @@ const P: Record<string, OKLCH> = {
   // data roles (also used as text, so ≥ 4.5:1 on paper unless noted)
   a: [0.53, 0.13, 240], //   blue      · class A / inputs / data
   b: [0.60, 0.175, 37], //    vermilion · class B / error / loss
-  grad: [0.70, 0.145, 72], // ochre     · gradients, change (graphics only, 3:1)
+  grad: [0.70, 0.145, 72], // ochre     · gradients, change (graphics only, 2.5:1)
+  gradInk: [0.535, 0.125, 62], // ochre for text and labels (AA)
   violet: [0.44, 0.17, 302], // violet  · hidden state, deep dives
   good: [0.505, 0.095, 188], // teal       · correct
   bad: [0.535, 0.2, 24], //   red      · wrong
@@ -192,6 +193,7 @@ const textChecks: [string, string[], number][] = [
   ["good", ["bg", "surface"], 4.5],
   ["bad", ["bg", "surface"], 4.5],
   ["grad", ["bg", "surface"], 2.2],
+  ["gradInk", ["bg", "surface", "surface2"], 4.5],
   ["explorer", ["bg", "surface"], 4.5],
   ["builder", ["bg", "surface"], 4.5],
   ["researcher", ["bg", "surface"], 4.5],
@@ -264,6 +266,7 @@ const css = `${banner}
   --color-data-a: ${HEX.a};
   --color-data-b: ${HEX.b};
   --color-grad: ${HEX.grad};
+  --color-grad-ink: ${HEX.gradInk};
   --color-violet: ${HEX.violet};
   --color-good: ${HEX.good};
   --color-bad: ${HEX.bad};

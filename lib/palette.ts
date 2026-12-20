@@ -32,6 +32,8 @@ export const C = {
   a: P.a,
   b: P.b,
   grad: P.grad,
+  /** ochre that's safe for text and SVG labels (grad itself is for strokes and fills) */
+  gradInk: P.gradInk,
   violet: P.violet,
   good: P.good,
   bad: P.bad,

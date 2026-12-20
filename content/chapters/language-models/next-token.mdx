@@ -1,0 +1,232 @@
+## The game behind every *chatbot*
+
+Finish this sentence: "I'd like a cup of …"
+
+You probably thought "tea" or "coffee". You didn't consider "gravel". Without trying, you had a sense of which words were likely to come next, and how likely.
+
+A **language model** plays exactly this game. Give it some text, and it returns a probability for every possible next **token**, the word pieces from chapter 8. That's all it does. Every chatbot you've used is built on this one move, repeated.
+
+<KeyIdea>
+A language model reads text and predicts what comes *next*: a probability for every token it knows.
+</KeyIdea>
+
+<Analogy title="Your phone keyboard">
+The three suggested words above your phone keyboard come from a small language model. It has seen what people usually type after "see you". A large language model is the same idea, made vastly bigger and far better at using everything earlier in the text, not just the last word or two.
+</Analogy>
+
+```python setup
+from collections import Counter
+import math
+
+CORPUS = """
+the cat sat on the mat . the dog sat on the rug . the cat sat on the sofa .
+the dog slept on the rug . the cat slept on the bed . the bird sat on the branch .
+the cat chased the mouse . the dog chased the cat . the cat chased the bird .
+the dog chased the ball . the cat drank the milk . the dog drank the water .
+the bird drank the water . the cat ate the fish . the dog ate the bone .
+the mouse ate the cheese . the bird ate the seeds . the dog found the bone .
+the cat found the mouse . the cat is soft . the dog is happy . the bird is small .
+the mouse is small . the cat is asleep . the dog is asleep . the sun is warm .
+the cat likes the sun . the dog likes the ball . the bird likes the tree .
+the bird sang in the tree . the bird sat in the tree . the mouse hid in the box .
+the cat hid in the box . the cat sat in the box . the dog ran in the park .
+the dog ran to the park . the cat ran to the door . the mouse ran to the hole .
+"""
+tokens = CORPUS.split()
+```
+
+---
+
+## Guess the *next word*
+
+Below is a tiny language model. It has read 38 short sentences about pets and nothing else. Pick your guess for each sentence, then see what it thinks.
+
+<NextTokenGame />
+
+Try "the dog drank the" with only **1 word** of context. The model sees just "the", so it guesses "cat" (22%), the most common word after "the". With 2 words it sees "drank the" and puts "water" at 67%.
+
+Then try "the mouse drank the" with **3 words**. That exact phrase never appears in the training text, so the counting model has nothing at all to say.
+
+---
+
+## Where the numbers *come from*
+
+This model learns by counting. In the training text, "drank the" appears 3 times: twice followed by "water", once by "milk". So it says "water" with probability 2 out of 3.
+
+Here is the counting for the word "the", in Python:
+
+```python run title="What follows 'the'?"
+follows = Counter(tokens[i + 1] for i in range(len(tokens) - 1) if tokens[i] == "the")
+total = sum(follows.values())
+print(f'"the" appears {total} times. Most common next words:')
+for word, count in follows.most_common(5):
+    print(f"  {word:<6} {count:>2} times   {count / total:.0%}")
+```
+
+Now write the general version: given any word, return the probability of each word that follows it.
+
+```python exercise title="next_word_probs(word)" hint="Count tokens[i + 1] for every i where tokens[i] == word (Counter helps), then divide each count by the total."
+def next_word_probs(word):
+    # `tokens` is the training text as a list of words.
+    # 1. count every word that comes straight after `word`
+    # 2. return {next_word: count / total}
+    ...
+
+print(next_word_probs("sat"))
+```
+
+```python tests
+_p = next_word_probs("sat")
+assert isinstance(_p, dict), "return a dictionary like {'on': 0.67, 'in': 0.33}"
+assert set(_p) == {"on", "in"}, f"after 'sat' the only next words are 'on' and 'in', got {sorted(_p)}"
+assert abs(_p["on"] - 2 / 3) < 1e-9 and abs(_p["in"] - 1 / 3) < 1e-9, "'sat' is followed by 'on' 4 times and 'in' 2 times, so 2/3 and 1/3"
+assert abs(sum(next_word_probs("the").values()) - 1) < 1e-9, "the probabilities after a word should add up to 1"
+assert next_word_probs("drank") == {"the": 1.0}, "'drank' is always followed by 'the'"
+```
+
+```python solution
+def next_word_probs(word):
+    counts = Counter(tokens[i + 1] for i in range(len(tokens) - 1) if tokens[i] == word)
+    total = sum(counts.values())
+    return {w: c / total for w, c in counts.items()}
+
+print(next_word_probs("sat"))
+```
+
+A model that looks at the previous word only is called a **bigram** model. Two words of context make a trigram model, and so on. Together they are **n-gram** models.
+
+---
+
+## One token at a *time*
+
+A language model only ever predicts the *next* token. So how does it write a whole paragraph?
+
+It runs in a loop. Predict a distribution, pick one token, stick it on the end, and predict again with the longer text. This is called **autoregressive** generation. Tap the bars to pick words yourself, or let the model pick.
+
+<TokenByToken />
+
+Set the context to 1 word and press Auto: the text wanders ("the dog ate the cat found the dog…"). With 3 words it mostly repeats training sentences word for word. That's memorising, like k = 1 back in chapter 1.
+
+This loop is why chatbot replies appear a few words at a time: they really are written that way.
+
+<UnderTheHood title="One step of a real LLM">
+At each step a transformer (chapter 9) reads the whole context and outputs one score, a **logit**, for every token in its vocabulary. Vocabularies hold tens of thousands to a few hundred thousand tokens. A softmax turns the logits into probabilities, one token is picked, and it is appended to the context.
+
+Recomputing the attention keys and values for every earlier token at every step would waste work, because they don't change. So models keep them in a **KV cache**: each new step computes keys and values only for the newest token and attends over the cached ones. The cache grows with the length of the text, which is one reason long conversations need lots of memory.
+</UnderTheHood>
+
+<DeepDive title="Context windows">
+A model can only look at a fixed maximum number of tokens at once: its **context window**. GPT-2 (2019) could see 1,024 tokens and GPT-3 (2020) 2,048. Many current models accept over 100,000 tokens, and some over a million.
+
+Full self-attention compares every token with every other, so its cost grows with the square of the context length. Much engineering goes into making long contexts affordable. Also note what a model "remembers" during a chat: nothing beyond the text in its context window. Earlier messages are fed back in, every time.
+</DeepDive>
+
+---
+
+## Why not just *count*?
+
+Counting breaks down quickly. Most contexts have never been seen:
+
+```python run title="How many contexts did we see?"
+V = len(set(tokens))
+seen = len({tuple(tokens[i:i + 3]) for i in range(len(tokens) - 3)})
+print(f"{V} different words, so {V**3:,} possible 3-word contexts.")
+print(f"The training text contains {seen} of them.")
+print()
+print(f"A real vocabulary of 50,000 tokens with 10 tokens of context: {50_000**10:.1e} contexts.")
+```
+
+No text is big enough to cover that. Real LLMs replace the table of counts with a neural network: a transformer. It turns each token into an embedding (chapter 8) and lets tokens attend to each other (chapter 9). Similar words get similar embeddings, so what it learned about dogs and cats drinking carries over to mice it never saw drinking.
+
+<Quiz
+  question="Why can a transformer make a sensible guess after `the mouse drank the`, when the counting model can't?"
+  options={[
+    "It has memorised every possible sentence",
+    "Words are embeddings, so what it learned about similar words and contexts carries over",
+    "It looks the answer up on the internet",
+    "It uses a much bigger table of counts",
+  ]}
+  answer={1}
+  feedback={[
+    "There are far too many possible sentences to store. The quick calculation above shows why.",
+    null,
+    "A plain language model has no internet access. It only has its trained weights and the text in its context.",
+    "A bigger table still has empty rows for contexts it never saw. Counting can't generalise.",
+  ]}
+  explain="Because 'mouse' sits near 'cat' and 'dog' in embedding space, the network can reuse what it learned from 'the dog drank the' and 'the cat drank the'. Counting treats every context as a separate, unrelated row."
+/>
+
+<DeepDive title="From n-grams to neural language models">
+Claude Shannon estimated the information in English with n-gram statistics in 1948. For decades, n-gram models with clever **smoothing** (giving unseen n-grams a little probability) and **backoff** (falling back to shorter contexts, as the visual above does) powered speech recognition and machine translation.
+
+Bengio and colleagues (2003) proposed a neural language model that learned word embeddings and predicted the next word from them, which handles unseen contexts gracefully. Recurrent networks followed, and then the transformer (Vaswani et al., 2017), which processes all positions in parallel and attends over long contexts.
+</DeepDive>
+
+---
+
+## How *wrong* was the guess?
+
+Every position in the training text is a practice question with a known answer: the token that actually came next. To train, we need a number for how wrong the model was.
+
+That number is the **cross-entropy loss**: minus the log of the probability the model gave to the correct token.
+
+$$
+\text{loss} = -\log p(\text{correct next token})
+$$
+
+In words: if the model gave the right token a high probability, the loss is close to 0. If it gave it a tiny probability, the loss is large. If it gave the right word a 50% chance, the loss is 0.69.
+
+<Predict
+  question="Now the model gives the right word only a 1% chance. What's the loss, −log(0.01)?"
+  min={0}
+  max={10}
+  step={0.1}
+  answer={4.6}
+  tolerance={0.6}
+  explain="−log(0.01) ≈ 4.61. Going from 50% to 1% multiplies the loss by more than six. Being confidently wrong is punished hard."
+/>
+
+Training an LLM means gradient descent (chapter 3) on this loss, averaged over trillions of tokens. Here is our counting model, scored on its own training text:
+
+```python run title="Average loss and perplexity"
+losses = []
+for i in range(len(tokens) - 1):
+    p = next_word_probs(tokens[i])[tokens[i + 1]]
+    losses.append(-math.log(p))
+avg = sum(losses) / len(losses)
+print(f"average loss: {avg:.2f}")
+print(f"perplexity:   {math.exp(avg):.1f}")
+```
+
+An average loss of 1.20 is like choosing between about 3.3 equally likely words at every step. That "effective number of choices" is called **perplexity**.
+
+<UnderTheHood title="Cross-entropy over the whole vocabulary">
+The model outputs logits $z$ for all $V$ tokens and turns them into probabilities $p = \text{softmax}(z)$. Write the correct token as a one-hot vector $y$. The cross-entropy between them is
+
+$$
+H(y, p) = -\sum_{i=1}^{V} y_i \log p_i = -\log p_{\text{correct}}
+$$
+
+because only the correct token's $y_i$ is 1. Its gradient with respect to the logits is $p - y$: push the correct token's score up and every other score down, in proportion to how much probability each one took. A transformer computes this at every position of a training sequence at once; a mask stops each position from peeking at the tokens after it.
+</UnderTheHood>
+
+<DeepDive title="Perplexity">
+Perplexity is $\exp$ of the average loss (in nats, i.e. natural log). A model that spreads probability evenly over $k$ tokens has perplexity exactly $k$. Divide a loss by $\ln 2$ to get bits per token.
+
+Measure it on text the model has *not* trained on. Our counting model scores itself on its own training text, which flatters it, for the same reason a k-NN with k = 1 looks perfect on its training fruit.
+</DeepDive>
+
+---
+
+## The whole *idea*
+
+<Recap>
+
+- A language model gives a probability to every possible next token. That's its only job.
+- To write text, it loops: predict, pick one token, append, repeat. This is **autoregressive** generation.
+- Counting n-grams works on tiny texts but fails on contexts it has never seen. Transformers generalise using embeddings and attention.
+- Training minimises **cross-entropy**: minus the log of the probability given to the token that really came next.
+
+</Recap>
+
+The model hands over probabilities, but something still has to choose the word. Next: temperature and sampling.

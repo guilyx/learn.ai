@@ -180,7 +180,7 @@ Build them from the kit in `components/viz/kit`:
 Conventions:
 
 - **Colour has meaning** across the whole course (`lib/palette.ts`, use `C.*`, never ad-hoc hex, white or black). See `docs/BRAND.md`.
-  `C.a` blue = class A / inputs / data · `C.b` vermilion = class B / error / loss · `C.signal` magenta = the model, its prediction · `C.grad` ochre = gradients, direction of change · `C.violet` = hidden / internal state. Lines: `C.line` (grids), `C.lineStrong` (axes). Text: `C.ink`, `C.ink2`, `C.ink3`. Point outlines: `C.surface`.
+  `C.a` blue = class A / inputs / data · `C.b` vermilion = class B / error / loss · `C.signal` magenta = the model, its prediction · `C.grad` ochre = gradients, direction of change · `C.violet` = hidden / internal state. Lines: `C.line` (grids), `C.lineStrong` (axes). Text: `C.ink`, `C.ink2`, `C.ink3`. Point outlines: `C.surface`. Ochre `C.grad` is for strokes and fills only; for ochre **text** use `C.gradInk` / `text-grad-ink`.
 - The theme is light (paper). Don't rely on glows or white overlays; tint with `mix()` instead.
 - Tiled cells (heatmaps, region shading, pixel grids): use opaque fills from `mix(colour, alpha)` in `lib/palette.ts` with `shapeRendering="crispEdges"`, not `opacity`. Overlapping translucent rects show grid seams.
 - SVG with a `viewBox` about 560 wide and `className="w-full"`, so it scales to phones. Canvas only when you need thousands of cells; size it with `useWidth` and devicePixelRatio.

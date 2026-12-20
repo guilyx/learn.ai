@@ -1,0 +1,220 @@
+## A model is *grown*, not written
+
+Nobody writes the rules inside an LLM. Like the fruit sorter in chapter 1, it learns from examples, just billions of times more of them. Most assistants are made in three stages:
+
+1. **Pre-training**: learn to predict the next token on an enormous pile of text. The result is a **base model**.
+2. **Fine-tuning**: keep training on example conversations, so it answers questions instead of just continuing text.
+3. **Preference tuning**: learn from comparisons between better and worse answers.
+
+Tap through the stages. Same question, very different replies.
+
+<LLMStages />
+
+Labs differ in the details and often add extra steps, but this outline is common to all of them.
+
+```python setup
+CORPUS = """
+the cat sat on the mat . the dog sat on the rug . the cat sat on the sofa .
+the dog slept on the rug . the cat slept on the bed . the bird sat on the branch .
+the cat chased the mouse . the dog chased the cat . the cat chased the bird .
+the dog chased the ball . the cat drank the milk . the dog drank the water .
+the bird drank the water . the cat ate the fish . the dog ate the bone .
+the mouse ate the cheese . the bird ate the seeds . the dog found the bone .
+the cat found the mouse . the cat is soft . the dog is happy . the bird is small .
+the mouse is small . the cat is asleep . the dog is asleep . the sun is warm .
+the cat likes the sun . the dog likes the ball . the bird likes the tree .
+the bird sang in the tree . the bird sat in the tree . the mouse hid in the box .
+the cat hid in the box . the cat sat in the box . the dog ran in the park .
+the dog ran to the park . the cat ran to the door . the mouse ran to the hole .
+"""
+tokens = CORPUS.split()
+```
+
+---
+
+## Pre-training: the text is the *teacher*
+
+In chapter 1, every fruit needed a label: someone had to write "apple" or "lemon". Pre-training needs no labels at all. Every position in every document is a practice question: here's the text so far, what comes next? The answer is already in the text.
+
+Learning where the data provides its own answers is called **self-supervised** learning. It's why LLMs can learn from so much text: nobody has to label it.
+
+Turn a list of tokens into training examples:
+
+```python exercise title="make_pairs(tokens, n)" hint="Loop i from n to len(tokens) - 1. The context is tuple(tokens[i - n:i]) and the target is tokens[i]."
+def make_pairs(tokens, n=3):
+    # Return a list of (context, next_token) pairs.
+    # context is a tuple of the n tokens just before next_token.
+    # Start at the first token that has n tokens before it.
+    ...
+```
+
+```python tests
+assert make_pairs(["a", "b", "c", "d"], 2) == [(("a", "b"), "c"), (("b", "c"), "d")], "with n=2, ['a','b','c','d'] should give [(('a','b'),'c'), (('b','c'),'d')]"
+assert len(make_pairs(tokens, 3)) == len(tokens) - 3, "every token except the first n should be a target once"
+assert make_pairs(tokens, 1)[0] == (("the",), "cat"), "the first pair with n=1 should be (('the',), 'cat')"
+assert all(isinstance(c, tuple) for c, _ in make_pairs(tokens, 2)), "each context should be a tuple, not a list"
+```
+
+```python solution
+def make_pairs(tokens, n=3):
+    return [(tuple(tokens[i - n:i]), tokens[i]) for i in range(n, len(tokens))]
+```
+
+```python run title="One sentence, many questions"
+sentence = "the cat sat on the mat .".split()
+for context, target in make_pairs(sentence, 3):
+    print(" ".join(context), "→", target)
+print()
+print(f"Our {len(tokens)} tokens of text give {len(make_pairs(tokens, 3))} training examples.")
+```
+
+A real model does the same with contexts of thousands of tokens, and learns from every position of every document.
+
+---
+
+## Watch a tiny model *learn*
+
+Here is the smallest possible neural language model. It's a table of 43 × 43 numbers: for each word, one score for every word that might follow it. A softmax turns each row of scores into probabilities. All scores start at zero, so at first every word is equally likely.
+
+<Predict
+  question="Before training, the model gives each of the 43 words the same chance. What's its loss, −log(1/43)?"
+  min={0}
+  max={6}
+  step={0.01}
+  answer={3.76}
+  tolerance={0.4}
+  explain="−log(1/43) = log(43) ≈ 3.76. That's the loss of pure guessing. Training should push it down."
+/>
+
+Now train it. Each step is gradient descent (chapter 3) on the cross-entropy loss from the first lesson.
+
+<TinyPretrain />
+
+The loss falls from 3.76 towards 1.20, the best any model that sees one word of context can do on this text. Watch the writing change from word salad into sentence-shaped text. Then try a learning rate of 100: the loss jumps around, because each step overshoots, just like in the learning-rate lesson.
+
+<UnderTheHood title="How this relates to a real LLM">
+A real LLM replaces the 43 × 43 table with a transformer: embeddings, many layers of attention and feed-forward blocks, and an output layer that produces one logit per vocabulary token. The training loop is the same one you just watched. Feed in text, compute the cross-entropy of the next-token predictions, backpropagate (chapter 6), take a gradient step.
+
+The differences are scale and engineering: optimisers like Adam instead of plain gradient descent, mini-batches of millions of tokens, a learning rate that warms up and then decays, and the work spread over thousands of chips.
+</UnderTheHood>
+
+---
+
+## The *scale* of the real thing
+
+The tiny model has 1,849 numbers and read 236 tokens. Real ones are on another planet:
+
+- **Parameters**: billions to hundreds of billions, sometimes more. GPT-3 (2020) had 175 billion, about 95 million times as many as our table.
+- **Data**: GPT-3 trained on about 300 billion tokens. Recent models with published details report more than ten trillion.
+- **Compute**: thousands to tens of thousands of GPUs, running for weeks or months.
+
+A handy rule of thumb: training costs about 6 arithmetic operations per parameter per training token.
+
+```python run title="How much compute does pre-training take?"
+def training_flops(params, tokens):
+    return 6 * params * tokens
+
+print(f"GPT-3, 175B parameters, 300B tokens: {training_flops(175e9, 300e9):.1e} operations")
+
+flops = training_flops(70e9, 15e12)  # a 70B model on 15 trillion tokens
+per_gpu = 3e14                       # assume each GPU sustains 300 trillion operations a second
+gpus = 10_000
+days = flops / (per_gpu * gpus) / 86_400
+print(f"70B parameters, 15T tokens: {flops:.1e} operations, about {days:.0f} days on {gpus:,} GPUs")
+
+words = 15e12 * 0.75                 # roughly 0.75 English words per token
+years = words / (300 * 60 * 8) / 365 # reading 300 words a minute, 8 hours a day
+print(f"For a person to read 15T tokens: about {years:,.0f} years")
+```
+
+The GPT-3 estimate lands on the figure its authors reported, about 3 × 10²³ operations. And no person could read even a tiny fraction of the training text: it would take about 200,000 years.
+
+<UnderTheHood title="Where the text comes from">
+Pre-training data is mostly public web pages (often starting from crawls such as Common Crawl), plus books, code, scientific papers and encyclopaedias. It is heavily filtered: duplicates removed, low-quality and spam pages dropped, personal information and toxic content reduced. The mix matters as much as the size, which is why labs guard their data recipes.
+
+The model only knows what was in that text, up to the date it was collected: its **knowledge cutoff**. Ask about anything later and it can only guess. The next lesson deals with that.
+</UnderTheHood>
+
+<DeepDive title="Scaling laws">
+Kaplan et al. (2020) found that the pre-training loss falls as a smooth **power law** in parameters, data and compute, over many orders of magnitude. That made it possible to predict a big model's loss from small experiments before paying for the big run.
+
+Hoffmann et al. (2022, "Chinchilla") showed that for a fixed compute budget, parameters and tokens should grow together, at roughly 20 training tokens per parameter. Their 70B model, trained on 1.4 trillion tokens, beat much larger models trained on less data. Many recent models train far past 20 tokens per parameter on purpose: a smaller model that has seen more data costs less to run for millions of users.
+
+Lower loss doesn't map neatly onto specific skills. Some abilities improve smoothly with scale, while others seem to appear suddenly, though part of that suddenness comes from how they are measured.
+</DeepDive>
+
+---
+
+## From base model to *assistant*
+
+A base model has read a lot, but it isn't an assistant. It continues documents. Ask it "How do I boil an egg?" and it may well carry on with more questions, the way a FAQ page would.
+
+**Supervised fine-tuning** (SFT) fixes this. Training continues with exactly the same next-token loss, but on example conversations: a request and a good reply, written or checked by people. Thousands to millions of examples, a tiny fraction of the pre-training text, are enough to change how the model behaves.
+
+Each conversation is wrapped in special tokens that mark who is speaking. The markers differ from model to model, but look something like this:
+
+```text
+<|user|>How do I boil an egg?<|end|>
+<|assistant|>Lower the egg into boiling water. Cook it for about 6 minutes for a runny yolk…<|end|>
+```
+
+When you chat with an assistant, your messages are wrapped the same way, and the model predicts the tokens of the assistant's turn. The loss is usually counted only on those tokens, so the model learns to write replies, not to imitate users.
+
+---
+
+## Learning from *preferences*
+
+Writing a perfect reply is hard. Saying which of two replies is better is much easier. Preference tuning makes use of that.
+
+In **RLHF** (reinforcement learning from human feedback):
+
+1. The model writes several replies to the same prompt. People rank them.
+2. A separate **reward model** learns to predict which reply people would prefer.
+3. The LLM is tuned to write replies the reward model scores highly, with a penalty for drifting too far from how it wrote before.
+
+In **RLAIF**, another AI model does the comparing, guided by a written list of principles. That makes feedback cheaper to collect at scale.
+
+<Quiz
+  question="The model was already fine-tuned on good example replies. Why add preference tuning on top?"
+  options={[
+    "Fine-tuning can't change a model's behaviour",
+    "Comparing answers is easier than writing perfect ones, and it teaches finer judgement about what makes a reply better",
+    "To teach the model new facts",
+    "To give the model more parameters",
+  ]}
+  answer={1}
+  feedback={[
+    "It can and does: fine-tuning is what turns a base model into something that answers questions.",
+    null,
+    "Preference tuning mostly shapes behaviour and style. Knowledge comes mainly from pre-training.",
+    "The model keeps exactly the same parameters. Only their values change.",
+  ]}
+  explain="People can reliably say “B is clearer than A” even when they couldn't write B themselves. Learning from many such comparisons nudges the model towards replies people prefer: helpful, clear, honest, and careful about harm."
+/>
+
+<Callout kind="warn" title="You get what you reward">
+Preference tuning can also teach bad habits. If raters tend to prefer replies that agree with them or sound confident, the model learns to flatter and to sound sure of itself even when it shouldn't. This is called **sycophancy**, and labs work to measure and reduce it.
+</Callout>
+
+<DeepDive title="PPO, DPO and reasoning">
+InstructGPT (Ouyang et al., 2022) set out the RLHF recipe: SFT, then a reward model trained on human rankings, then reinforcement learning with PPO and a KL-divergence penalty that keeps the tuned model close to the SFT model. People preferred replies from their 1.3-billion-parameter tuned model to those of the 175-billion-parameter GPT-3.
+
+**DPO** (Rafailov et al., 2023) skips the separate reward model and the reinforcement learning loop: it trains directly on pairs of preferred and rejected replies with a simple classification-style loss. Constitutional AI (Bai et al., 2022) uses a written set of principles to generate AI feedback.
+
+Newer models also get reinforcement learning on problems with checkable answers, such as maths and code. Rewarding correct final answers encourages them to work through a problem step by step before answering.
+</DeepDive>
+
+---
+
+## How a model is *made*
+
+<Recap>
+
+- **Pre-training**: next-token prediction on trillions of tokens. Self-supervised, because the text provides its own answers. It gives a **base model** that continues documents.
+- It's the same loop as the tiny model: cross-entropy loss, gradients, small steps. The difference is scale.
+- **Supervised fine-tuning** on example conversations teaches the assistant role.
+- **Preference tuning** (RLHF, RLAIF, DPO) learns from comparisons which replies people prefer.
+
+</Recap>
+
+A trained model only knows what was in its training text. Next: giving it a library to look things up in, and tools to act with.
