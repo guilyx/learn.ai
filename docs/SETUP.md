@@ -110,6 +110,17 @@ How it works:
 - Admin: a campaign can go by email, in the app, or both. Its page shows how many got it in the app and how many opened it there.
 - The scheduler cleans up: read notices after 90 days, expired ones after 7, everything after 180.
 
+## Saved code
+
+Code typed into lesson cells, exercises and the playground is saved on the device, and to the account for signed-in learners, so it follows them to other devices.
+
+- Each cell is one key (`<lesson id>:<hash of its starter code>`; the playground is `playground:notebook`). If an author changes a cell's starter code, old saves for it are simply not shown.
+- **Newest edit wins**, by when the edit was made, key by key. A reset counts as an edit, so resetting on one device resets everywhere.
+- **When it syncs:** at sign-in (a two-way merge), about a second after typing stops, when leaving the page, and when coming back to the tab (open editors update in place).
+- **Shared computers:** if a different account signs in on a device, the code saved there for the previous account is cleared from the device first (it's on that account already) rather than merged into the new one.
+- Limits: 100,000 characters per cell, about 2,000 cells per account.
+- The playground shows where its code is: "Saved on this device" when signed out, "Saved to your account" when synced.
+
 ## How sign-in works
 
 | Method | Flow |

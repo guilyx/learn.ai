@@ -15,7 +15,7 @@ export default function PlaygroundPage() {
       </h1>
       <p className="mt-4 mb-10 max-w-xl text-lg text-ink-2">
         Real Python running in your browser. Try ideas from the lessons, break things, plot things. It&apos;s saved
-        on this device.
+        as you go, and follows you to your other devices when you&apos;re signed in.
       </p>
       <Notebook />
     </div>

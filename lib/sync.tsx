@@ -12,6 +12,7 @@ import { useEffect } from "react";
 import { applyRemoteProgress, getProgress, onLocalProgressChange, type ProgressState } from "@/lib/progress";
 import { useSession } from "@/lib/session-client";
 import { refreshNotifications } from "@/lib/notifications/client";
+import { startCodeSync } from "@/lib/code-sync";
 import type { Level } from "@/content/curriculum";
 
 type Remote = { level: Level | null; completed: Record<string, number>; last: ProgressState["last"] };
@@ -61,12 +62,14 @@ export function ProgressSync() {
       }
     })();
 
+    const stopCode = startCodeSync(userId);
     const off = onLocalProgressChange((s) => {
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => void push(s).catch(() => {}), 800);
     });
     return () => {
       alive = false;
+      stopCode();
       off();
       if (timer) clearTimeout(timer);
     };

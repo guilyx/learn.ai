@@ -4,10 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { PythonProvider, usePython, useWarmPython, type RunResult } from "./python";
 import { CodeEditor, CodeShell, IconButton, Output, RunButton } from "./CodeCell";
 import { useHydrated } from "@/lib/progress";
+import { loadCode, onRemoteCode, saveCode } from "@/lib/code-store";
+import { useCodeSyncStatus } from "@/lib/code-sync";
 
 /**
  * A small in-browser notebook. Cells share one namespace, like Jupyter.
- * Saved to localStorage so you can come back to it.
+ * Saved on this device, and to the account when signed in (it follows you across devices).
  */
 
 type Cell = { id: string; code: string };
@@ -27,7 +29,17 @@ const STARTER: Cell[] = [
   },
 ];
 
-const KEY = "learnai:notebook:v1";
+/** Key in the code store (synced). The notebook used to live under OLD_KEY on its own. */
+const KEY = "playground:notebook";
+const OLD_KEY = "learnai:notebook:v1";
+const parse = (s: string | null): Cell[] | null => {
+  try {
+    const v = s ? (JSON.parse(s) as Cell[]) : null;
+    return Array.isArray(v) ? v.filter((c) => typeof c?.id === "string" && typeof c?.code === "string") : null;
+  } catch {
+    return null;
+  }
+};
 let uid = 100;
 
 function NotebookCell({
@@ -95,21 +107,30 @@ function NotebookInner() {
 
   useEffect(() => {
     if (!hydrated) return;
-    try {
-      const saved = localStorage.getItem(KEY);
-      if (saved) setCells(JSON.parse(saved));
-    } catch {
-      /* ignore */
+    let saved = parse(loadCode(KEY));
+    if (!saved) {
+      // One-time move from the old, device-only key.
+      saved = parse(localStorage.getItem(OLD_KEY));
+      if (saved) saveCode(KEY, JSON.stringify(saved));
+      localStorage.removeItem(OLD_KEY);
     }
+    if (saved) setCells(saved);
   }, [hydrated]);
+
+  // Changed on another device: take it.
+  useEffect(
+    () =>
+      onRemoteCode((items) => {
+        const hit = items.find((i) => i.key === KEY);
+        if (hit) setCells(parse(hit.code) ?? STARTER);
+      }),
+    [],
+  );
 
   const save = (next: Cell[]) => {
     setCells(next);
-    try {
-      localStorage.setItem(KEY, JSON.stringify(next));
-    } catch {
-      /* ignore */
-    }
+    const same = JSON.stringify(next) === JSON.stringify(STARTER);
+    saveCode(KEY, same ? null : JSON.stringify(next));
   };
 
   const runAll = async () => {
@@ -144,8 +165,11 @@ function NotebookInner() {
         >
           Reset notebook
         </button>
-        <span className="ml-auto text-xs text-ink-3">
-          numpy &amp; matplotlib available · <span className="kbd">Shift</span> + <span className="kbd">Enter</span> to run
+        <span className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs text-ink-3">
+          <SyncNote />
+          <span>
+            numpy &amp; matplotlib available · <span className="kbd">Shift</span> + <span className="kbd">Enter</span> to run
+          </span>
         </span>
       </div>
 
@@ -170,6 +194,27 @@ function NotebookInner() {
         + Add cell
       </button>
     </div>
+  );
+}
+
+/** Where your code is: on this device only, or on your account too. */
+function SyncNote() {
+  const s = useCodeSyncStatus();
+  const hydrated = useHydrated();
+  if (!hydrated) return null;
+  const [dot, text] =
+    s === "off"
+      ? ["bg-line-strong", "Saved on this device"]
+      : s === "syncing"
+        ? ["bg-grad animate-pulse", "Saving to your account…"]
+        : s === "saved"
+          ? ["bg-good", "Saved to your account"]
+          : ["bg-bad", "Offline: saved here, syncs when you're back"];
+  return (
+    <span className="inline-flex items-center gap-1.5" role="status" aria-live="polite">
+      <span className={`size-1.5 rounded-full ${dot}`} aria-hidden />
+      {text}
+    </span>
   );
 }
 

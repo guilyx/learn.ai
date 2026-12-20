@@ -173,7 +173,12 @@ export const learnerState = pgTable("learner_state", {
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
 
-/** Code learners typed into exercises, so it follows them across devices. */
+/**
+ * Code learners typed into exercises and the playground, so it follows them across devices.
+ * key: "<lesson id>:<hash of the starter code>" for lesson cells, "playground:notebook" for the
+ * playground (JSON). updatedAt is when the learner made the edit (last write wins); syncedAt is
+ * when the server got it (for "what changed since"). deleted marks a reset, so it spreads too.
+ */
 export const codeSaves = pgTable(
   "code_saves",
   {
@@ -182,9 +187,11 @@ export const codeSaves = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     key: text("key").notNull(),
     code: text("code").notNull(),
+    deleted: boolean("deleted").notNull().default(false),
     updatedAt: ts("updated_at").notNull().defaultNow(),
+    syncedAt: ts("synced_at").notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.userId, t.key] })],
+  (t) => [primaryKey({ columns: [t.userId, t.key] }), index("code_saves_synced_idx").on(t.userId, t.syncedAt)],
 );
 
 /** Step-level learning events, for the admin funnel. anonId covers signed-out learners. */

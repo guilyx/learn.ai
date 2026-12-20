@@ -136,27 +136,9 @@ export const progress = {
   },
 };
 
-/* ── saved code (kept out of the main blob so it can grow) ── */
+/* ── saved code: see lib/code-store.ts (synced to the account by lib/code-sync.ts) ── */
 
-const codeKey = (k: string) => `learnai:code:${k}`;
-
-export function loadCode(key: string): string | null {
-  if (typeof window === "undefined") return null;
-  try {
-    return window.localStorage.getItem(codeKey(key));
-  } catch {
-    return null;
-  }
-}
-
-export function saveCode(key: string, code: string | null) {
-  try {
-    if (code === null) window.localStorage.removeItem(codeKey(key));
-    else window.localStorage.setItem(codeKey(key), code);
-  } catch {
-    /* ignore */
-  }
-}
+export { loadCode, saveCode } from "./code-store";
 
 /** Small stable hash for keying code cells by their starting contents. */
 export function hash(s: string) {

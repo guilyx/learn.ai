@@ -305,7 +305,7 @@ export function AccountView({ data }: { data: AccountData }) {
         </button>
       </Section>
 
-      <Section title="Delete account" danger hint="Removes your account, passkeys, sessions and synced progress. This can't be undone.">
+      <Section title="Delete account" danger hint="Removes your account, passkeys, sessions, synced progress, saved code and notifications. This can't be undone.">
         <label className="block text-sm text-ink-2">
           Type <span className="font-mono text-ink">{data.email}</span> to confirm
           <input

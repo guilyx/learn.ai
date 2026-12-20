@@ -484,6 +484,7 @@ export async function getSystem() {
     schema.emails,
     schema.emailQueue,
     schema.campaigns,
+    schema.notifications,
     schema.rateLimits,
   ];
   const counts = await Promise.all(

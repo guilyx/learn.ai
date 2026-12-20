@@ -3,7 +3,8 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
 import { usePython, useWarmPython, type RunResult } from "./python";
-import { hash, loadCode, saveCode, useHydrated } from "@/lib/progress";
+import { hash, useHydrated } from "@/lib/progress";
+import { loadCode, onRemoteCode, saveCode } from "@/lib/code-store";
 import { useGate, useIsActiveStep } from "@/components/lesson/context";
 
 const Editor = lazy(() => import("./CodeMirrorEditor"));
@@ -21,6 +22,15 @@ function useSavedCode(initial: string, namespace: string) {
     const saved = loadCode(key);
     if (saved !== null && saved !== initial) setCode(saved);
   }, [hydrated, key, initial]);
+  // Edited (or reset) on another device: show it here too.
+  useEffect(
+    () =>
+      onRemoteCode((items) => {
+        const hit = items.find((i) => i.key === key);
+        if (hit) setCode(hit.code ?? initial);
+      }),
+    [key, initial],
+  );
   const update = (v: string) => {
     setCode(v);
     saveCode(key, v === initial ? null : v);
