@@ -1,0 +1,109 @@
+## Describe it with *numbers*
+
+A computer can't look at an apple. It can only work with numbers. So the first job in any machine learning project is to describe each example as a list of numbers.
+
+Take a fruit stall. For every fruit we could measure:
+
+- its **weight** in grams,
+- how **sweet** it tastes, from 0 to 10,
+- how **round** it is, from 0 (flat) to 1 (perfect sphere).
+
+Each of those measurements is a **feature**. An apple might be `(172 g, 6.8, 0.82)`. A lemon might be `(118 g, 3.4, 0.78)`.
+
+<Callout kind="note">
+Choosing features is a human decision. A different team might measure colour, price or smell instead. That choice shapes everything the model can learn.
+</Callout>
+
+---
+
+## Two numbers make a *point*
+
+Here's the trick that makes the rest of this course visual. If an example has two features, you can plot it as a dot: one feature across, one feature up.
+
+<FeatureSpace />
+
+Hover over rows in the table and dots on the map. They're the same fruits, seen two ways. Then press **Hide the answers**: that's what a model sees before training. Just dots.
+
+---
+
+## Patterns become *shapes*
+
+With weight across and sweetness up, apples bunch together in the top right and lemons in the bottom left. Nobody wrote a rule saying "apples are heavy and sweet". The pattern is just *there*, as a shape in the data.
+
+<KeyIdea>
+Once examples are points, finding a pattern means finding *where* each kind of point lives.
+</KeyIdea>
+
+<Quiz
+  question="A new fruit weighs 200 g and has sweetness 7.5. Based on the map, what is it most likely to be?"
+  options={["An apple", "A lemon", "Impossible to say from the map"]}
+  answer={0}
+  feedback={[null, "Look where lemons sit on the map: lighter and more sour. 200 g and 7.5 is deep in apple territory.", "It's not certain, but the map makes one answer far more likely. That's exactly what a model will do: give its best guess."]}
+  explain="It would land in the top-right cluster, surrounded by apples. You just did what a classifier does."
+/>
+
+---
+
+## Not all features are *useful*
+
+Now switch the axes. Try **Weight** across and **Roundness** up, then **Sweetness** and **Roundness**.
+
+<FeatureSpace initialX="weight" initialY="roundness" />
+
+Roundness barely separates anything. Apples and lemons are both roughly round, so the two colours mix together. If roundness were the only feature you measured, no model could tell them apart well, however clever it was.
+
+<Callout kind="tip">
+Good features make the classes pull apart on the map. "Garbage in, garbage out" is the oldest rule in data work.
+</Callout>
+
+---
+
+## More features, more *dimensions*
+
+Two features give a flat map. Three give a 3D space, which you can still picture. Real data often has hundreds or thousands of features. We can't picture that, but the maths works the same way: each example is a point, and similar examples sit close together.
+
+<Analogy title="Music as points">
+A music app might describe every song by danceability, energy, tempo, loudness, and so on. Each song is then a point in a many-dimensional "music space". Songs you'd put in the same playlist end up near each other, even though nobody grouped them by hand.
+</Analogy>
+
+<UnderTheHood title="Vectors and tables">
+An example with $n$ features is a **vector**: a list of $n$ numbers. A whole dataset is a table, often called a **matrix**, with one row per example and one column per feature. The labels go in a separate column.
+
+```python run title="A basket as a table"
+import numpy as np
+
+# rows = fruits, columns = (weight, sweetness, roundness)
+X = np.array([
+    [172, 6.8, 0.82],
+    [118, 3.4, 0.78],
+    [181, 7.2, 0.85],
+    [104, 2.9, 0.74],
+])
+y = np.array(["apple", "lemon", "apple", "lemon"])
+
+print("shape:", X.shape, "→", X.shape[0], "examples,", X.shape[1], "features")
+print("average weight:", X[:, 0].mean(), "g")
+X[y == "apple"]
+```
+
+`X.shape` is `(4, 3)`: four examples, three features. Almost every ML library expects data in exactly this shape.
+</UnderTheHood>
+
+<DeepDive title="High dimensions get weird">
+In high dimensions, intuition from 2D breaks. Volume concentrates near the surface of shapes, and random points become almost equally far apart from each other. This is part of the **curse of dimensionality**: with many features you need far more data to fill the space, and distance-based methods (like the one in the next lesson) can lose their edge. It's one reason feature selection and learned, lower-dimensional representations (embeddings, chapter 8) matter so much.
+</DeepDive>
+
+---
+
+## The *recap*
+
+<Recap>
+
+- A **feature** is a measurable number about an example.
+- With two features, each example is a **point** on a map. With $n$ features, it's a point in $n$-dimensional space.
+- Patterns show up as **shapes**: clusters, boundaries, gaps.
+- Good features pull the classes apart. Weak features mix them together.
+
+</Recap>
+
+Next: your first real model, which classifies a fruit by looking at its neighbours on this map.

@@ -1,0 +1,227 @@
+```python setup
+import math
+
+def forward(x, w, b, y):
+    p = w * x
+    z = p + b
+    a = math.tanh(z)
+    e = a - y
+    L = e ** 2
+    return {"p": p, "z": z, "a": a, "e": e, "L": L}
+
+def numerical_slope(f, v, h=1e-5):
+    return (f(v + h) - f(v - h)) / (2 * h)
+```
+
+## Nudging every knob is *slow*
+
+Last lesson ended with two slopes for our neuron:
+
+$$
+\frac{\partial L}{\partial w} = \underbrace{2e \cdot 1 \cdot (1 - a^2)}_{\text{shared}} \cdot 1 \cdot x
+\qquad
+\frac{\partial L}{\partial b} = \underbrace{2e \cdot 1 \cdot (1 - a^2)}_{\text{shared}} \cdot 1
+$$
+
+Most of the work is the same. Both slopes start at the loss and walk back through the square, the subtraction and the tanh before they part ways.
+
+That's true in any network. The slopes of a million weights all begin with the same walk back from the loss. If you compute each slope separately, by nudging or by writing out its own chain, you redo that shared walk a million times.
+
+**Backpropagation** does the walk once. It starts at the loss and moves backwards through the graph, node by node, and hands each node a number it can pass on to the nodes before it.
+
+---
+
+## Start at the loss, walk *backwards*
+
+Every node gets a **gradient**: how much the loss moves per unit nudge of that node. We write it $\frac{\partial L}{\partial \text{node}}$ and draw it in ochre, the course's colour for gradients.
+
+The loss's own gradient is 1: nudge $L$ by a hair, and $L$ moves by that same hair. From there, one rule does all the work:
+
+> **A node's gradient, times the local slope on an arrow, is what flows back along that arrow.**
+
+<BackwardPassGraph />
+
+Press **Step backward** five times and read the caption at each step. Then turn on **Check by nudging**: the small numbers under the leaves are slopes measured the slow way, by re-running the whole graph. They match the gradients.
+
+When it's done, press **Take a step downhill**. That moves $w$ and $b$ a little against their gradients, which is one step of gradient descent. The loss drops from 0.289 to 0.074.
+
+<KeyIdea>
+**Backpropagation** is the chain rule run *backwards* from the loss: each node multiplies its gradient by its local slopes and passes the results to its inputs.
+</KeyIdea>
+
+<Analogy title="Passing the blame down a chain of command">
+A project comes in late, and the manager takes all of the blame: call it 1. They pass some of it to each person who fed them work, in proportion to how much that person's part affected the result. Each of those people does the same with their own suppliers. Nobody needs to see the whole organisation, only the people right next to them. Backprop is that, with numbers.
+</Analogy>
+
+---
+
+## Three *patterns* worth knowing
+
+The local slopes of common steps give the backward pass a few habits. Once you know them you can read gradients off a graph by eye:
+
+- **Add passes gradients through unchanged.** $z = p + b$ has local slope 1 for both inputs, so $p$ and $b$ both get exactly $z$'s gradient.
+- **Multiply swaps.** For $p = w \cdot x$, the slope for $w$ is $x$ and the slope for $x$ is $w$. Each input's gradient is the upstream gradient times *the other* input.
+- **Squashing functions scale.** tanh multiplies the gradient by $1 - a^2$, which is at most 1. When $a$ is near ±1 it's near 0, and almost no gradient gets through.
+
+<Quiz
+  question="In the graph, z = p + b receives the gradient −0.846. What gradient does b get?"
+  options={["−0.846", "−0.846 × b = 0.423", "−0.846 × 0.786 = −0.665", "0, because b is a leaf"]}
+  answer={0}
+  feedback={[
+    null,
+    "That's the rule for a multiply, which swaps in the other input. Adding has local slope 1.",
+    "0.786 is tanh's local slope. It was already used on the arrow from a to z. Each local slope belongs to one arrow.",
+    "Leaves get gradients too. For knobs like b, that gradient is the whole point.",
+  ]}
+  explain="Adding has local slope 1 for each input, so it hands its gradient on unchanged: −0.846 × 1 = −0.846."
+/>
+
+<UnderTheHood title="The rule, as code">
+Give each node a `grad`, set the loss's `grad` to 1, then visit nodes from the loss backwards. Every node runs the same two lines for each of its inputs:
+
+```python
+local = local_slope(node, inp)        # e.g. 1 for add, the other input for multiply
+inp.grad += node.grad * local         # += , not = (see the next step)
+```
+
+The visiting order matters: a node must have received gradient from *every* node that uses it before it passes anything on. Reversing the forward pass's order guarantees that. You'll write exactly this in the project.
+</UnderTheHood>
+
+<DeepDive title="Vanishing gradients">
+The tanh pattern has a dark side. Stack 20 tanh layers and the gradient reaching the first one is a product of 20 factors of $1 - a^2$, each at most 1 and often much less. It shrinks towards zero, so early layers barely learn. This **vanishing gradient** problem stalled deep networks for years. Fixes include ReLU (slope exactly 1 for positive inputs), careful initialisation (Glorot & Bengio, 2010), and residual connections (He et al., 2015), which add a "skip" path whose local slope is 1, so gradient flows straight through.
+</DeepDive>
+
+---
+
+## When a value is used *twice*
+
+A square is a value times itself. So we can write the loss as $L = e \times e$ instead of $e^2$. Now $e$ feeds the last node twice, along two arrows.
+
+<BackwardPassGraph split />
+
+Step back once. Each arrow carries the multiply's "swap" rule: the other input, which is also $e = -0.538$. The two contributions **add up**: $-0.538 + (-0.538) = -1.076$, exactly the $2e$ we got from the square. It had to agree: it's the same calculation, drawn differently.
+
+This is the "routes add up" rule from last lesson, and it's why the code uses `+=`. It isn't a corner case. In a real network every input feeds many neurons, and every weight is used once for every example in a batch. All of those contributions must add up.
+
+```python run title="The bug you get with = instead of +="
+e = -0.538
+
+# L = e * e: two arrows from e into the same multiply
+grad_e = 0.0
+grad_e += 1.0 * e    # first arrow: upstream gradient 1 × the other input
+grad_e += 1.0 * e    # second arrow
+print("with += :", round(grad_e, 3))
+
+grad_e = 0.0
+grad_e = 1.0 * e
+grad_e = 1.0 * e     # overwrites the first arrow's share
+print("with =  :", round(grad_e, 3), " <- half the real gradient")
+```
+
+---
+
+## Backprop by *hand*
+
+Write the backward pass for the neuron. Work from the loss towards the knobs, one local slope at a time.
+
+```python exercise title="backward(x, w, b, y)" hint="dL_de = 2 * e. Then dL_da = dL_de * 1, dL_dz = dL_da * (1 - a**2), dL_dp = dL_dz and dL_db = dL_dz (add copies), dL_dw = dL_dp * x (multiply swaps)."
+def backward(x, w, b, y):
+    v = forward(x, w, b, y)
+    a, e = v["a"], v["e"]
+    dL_de = ...
+    dL_da = ...
+    dL_dz = ...
+    dL_dp = ...
+    dL_db = ...
+    dL_dw = ...
+    return {"w": dL_dw, "b": dL_db}
+```
+
+```python tests
+_g = backward(2.0, 0.5, -0.5, 1.0)
+assert abs(_g["w"] - (-1.692067)) < 1e-5, f"dL/dw should be about -1.692, got {_g['w']}"
+assert abs(_g["b"] - (-0.846033)) < 1e-5, f"dL/db should be about -0.846, got {_g['b']}"
+_args = (-1.0, 0.3, 0.2, -0.5)
+_slow_w = numerical_slope(lambda t: forward(_args[0], t, _args[2], _args[3])["L"], _args[1])
+_slow_b = numerical_slope(lambda t: forward(_args[0], _args[1], t, _args[3])["L"], _args[2])
+_g2 = backward(*_args)
+assert abs(_g2["w"] - _slow_w) < 1e-6, "dL/dw doesn't match nudging at x=-1, w=0.3, b=0.2, y=-0.5"
+assert abs(_g2["b"] - _slow_b) < 1e-6, "dL/db doesn't match nudging at x=-1, w=0.3, b=0.2, y=-0.5"
+```
+
+```python solution
+def backward(x, w, b, y):
+    v = forward(x, w, b, y)
+    a, e = v["a"], v["e"]
+    dL_de = 2 * e
+    dL_da = dL_de * 1
+    dL_dz = dL_da * (1 - a ** 2)
+    dL_dp = dL_dz * 1
+    dL_db = dL_dz * 1
+    dL_dw = dL_dp * x
+    return {"w": dL_dw, "b": dL_db}
+```
+
+Now put it to work. Here are five points made by a neuron with $w = 1.5$ and $b = -0.5$ (rounded to two decimals). Start from a bad guess and let gradient descent find the knobs. The weight is used once per point, so its gradients from all five points add up, just like the two arrows above.
+
+```python run title="Train the neuron with your backward pass"
+import matplotlib.pyplot as plt
+
+xs = [-2.0, -1.0, 0.0, 1.0, 2.0]
+ys = [-1.0, -0.96, -0.46, 0.76, 0.99]
+
+w, b, lr = 0.1, 0.4, 1.0
+for step in range(101):
+    gw = gb = loss = 0.0
+    for x, y in zip(xs, ys):
+        g = backward(x, w, b, y)
+        gw += g["w"] / len(xs)          # gradients from every point add up
+        gb += g["b"] / len(xs)
+        loss += forward(x, w, b, y)["L"] / len(xs)
+    if step % 20 == 0:
+        print(f"step {step:3d}  loss {loss:.5f}  w {w:.3f}  b {b:.3f}")
+    w -= lr * gw
+    b -= lr * gb
+
+grid = [i / 20 for i in range(-50, 51)]
+plt.plot(grid, [math.tanh(w * t + b) for t in grid], color="C2", label="trained neuron")
+plt.scatter(xs, ys, s=60, color="C0", zorder=3, label="data")
+plt.legend()
+plt.show()
+```
+
+After 100 steps it lands on $w \approx 1.5$ and $b \approx -0.5$, the values that made the data.
+
+---
+
+## Why it's *fast*
+
+Count the work. The forward pass visits every node once. The backward pass visits every node once more and does a couple of multiplications per arrow. So one forward plus one backward pass costs a small multiple of one forward pass, usually quoted as two to three times. That holds whether the network has ten weights or ten billion.
+
+Nudging needs one extra forward pass *per weight*. For a million weights, that's a million forward passes against about three. This gap is why neural networks with billions of weights can be trained at all.
+
+<UnderTheHood title="What loss.backward() does in PyTorch">
+In PyTorch the whole lesson is one line. After a forward pass, `loss.backward()` walks the recorded graph in reverse and **adds** each gradient into the `.grad` field of every tensor created with `requires_grad=True`.
+
+Because it adds, gradients from the previous training step are still there unless you clear them. That's why every training loop calls `optimizer.zero_grad()` (or `model.zero_grad()`) before `loss.backward()`. Forgetting it is a classic bug: the gradients keep growing, step after step. It's the same `+=` you saw above.
+</UnderTheHood>
+
+<DeepDive title="Reverse mode vs forward mode">
+There are two ways to multiply a chain of Jacobians $J_n \cdots J_2 J_1$. **Forward mode** starts from the inputs: it pushes one input direction through, computing a Jacobian-vector product $J v$ alongside the forward pass. You get the slope of *every output* for *one input* per pass. **Reverse mode** starts from the output: a vector-Jacobian product $u^\top J$ gives the slope of *one output* for *every input* per pass.
+
+A loss is one number, and a network has millions of inputs to it (the weights). Reverse mode gets all of those slopes in one backward pass. Forward mode would need one pass per weight. Backpropagation (Rumelhart, Hinton & Williams, 1986) is reverse-mode automatic differentiation applied to neural networks; the general technique goes back to Linnainmaa (1970).
+
+The price is memory: reverse mode needs the forward pass's values, so it stores the activations of every layer until the backward pass uses them. **Gradient checkpointing** trades some of that memory back for compute by storing only some activations and recomputing the rest during the backward pass.
+</DeepDive>
+
+<Recap>
+
+- Backprop gives every node a **gradient** (∂L/∂node), starting from 1 at the loss.
+- Walking backwards, each node multiplies its gradient by its local slopes and passes the results to its inputs.
+- Add copies gradients, multiply swaps inputs, tanh scales by $1 - a^2$.
+- A value used in several places **adds up** what it receives: `+=`, never `=`.
+- One backward pass gets every slope for a small multiple of the forward pass's cost.
+
+</Recap>
+
+Next: the project, where you build a tiny library that does all of this automatically.

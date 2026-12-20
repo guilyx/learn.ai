@@ -1,0 +1,144 @@
+## You are who your *neighbours* are
+
+A fruit arrives without a label. You've already seen a basket of labelled fruits. How do you decide what it is?
+
+Here's about the simplest idea that works: **find the labelled fruit that's most similar, and copy its label.** On our map, "most similar" just means "closest".
+
+This is called **nearest neighbour** classification. There's no training step at all. The model is the labelled data itself.
+
+---
+
+## Try it
+
+The ring is a mystery fruit. Drag it around. It takes the label of the single closest fruit, shown by the line.
+
+<KNNPlayground initialK={1} allowRegions={false} />
+
+Find a spot where the prediction flips from apple to lemon. Notice how a single unusual fruit nearby can change the answer.
+
+---
+
+## How far is *far*?
+
+"Closest" needs a number. The usual choice is straight-line distance, the kind you'd measure with a ruler. For two fruits with features $(w_1, s_1)$ and $(w_2, s_2)$:
+
+$$
+d = \sqrt{(w_1 - w_2)^2 + (s_1 - s_2)^2}
+$$
+
+In words: find the difference in each feature, square them, add them up, take the square root. It's Pythagoras' theorem, applied to data.
+
+```python run title="Distance between two fruits"
+import math
+
+apple = (172, 6.8)
+lemon = (118, 3.4)
+
+d = math.sqrt((apple[0] - lemon[0]) ** 2 + (apple[1] - lemon[1]) ** 2)
+print(f"distance: {d:.1f}")
+```
+
+<UnderTheHood title="The same formula for any number of features">
+For vectors with $n$ features, add one squared difference per feature:
+
+$$
+d(\mathbf{a}, \mathbf{b}) = \sqrt{\sum_{i=1}^{n} (a_i - b_i)^2}
+$$
+
+With NumPy that's `np.linalg.norm(a - b)`. Notice the weight difference (54 g) completely dominates the sweetness difference (3.4) in the example above. The visual on this page quietly rescales both features to 0–1 first. You'll see why that matters in the project.
+</UnderTheHood>
+
+---
+
+## Let *k* neighbours vote
+
+Copying one neighbour is fragile. If that one fruit is odd (a very sour apple), you inherit its oddness. A sturdier idea: look at the **k** nearest neighbours and let them vote.
+
+<KNNPlayground initialK={5} maxK={35} allowRegions={false} />
+
+Slide **k** up and down while the mystery fruit sits near the border between the two groups. The dashed circle shows how far the model looks.
+
+<Predict
+  question="There are 36 fruits on this map: 18 apples and 18 lemons. If k = 35, roughly what share of the votes will apples get, wherever you put the mystery fruit?"
+  min={0}
+  max={100}
+  step={1}
+  unit="%"
+  answer={50}
+  tolerance={8}
+  explain="With k this large, almost every fruit votes every time, so the vote is close to 18 vs 17 everywhere. The model stops looking at where the fruit is. Too large a k throws the pattern away."
+/>
+
+---
+
+## Paint the *whole map*
+
+A model doesn't only answer for one fruit. It has an answer for every possible point. Paint the map to see the regions where it says apple and where it says lemon.
+
+<KNNPlayground initialK={1} showRegions />
+
+The line where the colours meet is called the **decision boundary**. Compare k = 1 and k = 9. With k = 1 the boundary is jagged and wraps around single odd fruits. With larger k it smooths out.
+
+<KeyIdea>
+A trained model is a way of *carving up* the space of possible inputs into regions, one per answer.
+</KeyIdea>
+
+<Analogy title="Asking the locals">
+You're new in town and want a good restaurant. Asking one random neighbour is risky: maybe they hate everything. Asking the five nearest neighbours and going with the majority is much safer. Asking the whole city just tells you what's popular in general, not what's good near you.
+</Analogy>
+
+<DeepDive title="What k-NN costs, and what it assumes">
+k-NN has no training cost, but prediction needs the distance to every stored example: $O(n \cdot d)$ for $n$ examples and $d$ features, per query. Real systems use spatial indexes (k-d trees, ball trees) or approximate nearest-neighbour search (HNSW, used by vector databases in chapter 10) to make this fast.
+
+Its built-in assumption is **smoothness**: nearby points should share labels. It's a non-parametric method, meaning the number of things it remembers grows with the data instead of being a fixed set of parameters. As the amount of data grows without limit, 1-NN's error rate is provably at most twice the best achievable error rate (Cover and Hart, 1967).
+</DeepDive>
+
+---
+
+## Your turn: write the *distance*
+
+Write the distance function a k-NN model needs. Each fruit is a tuple `(weight, sweetness)`.
+
+```python exercise title="distance(a, b)" hint="Square the difference of the first values, square the difference of the second values, add them, then math.sqrt the total."
+import math
+
+def distance(a, b):
+    # return the straight-line distance between fruits a and b
+    ...
+```
+
+```python tests
+assert distance((0, 0), (3, 4)) == 5, "distance((0, 0), (3, 4)) should be 5. It's a 3-4-5 triangle."
+assert distance((5, 5), (5, 5)) == 0, "a fruit should be 0 away from itself"
+assert distance((1, 2), (4, 6)) == distance((4, 6), (1, 2)), "distance should be the same in both directions"
+```
+
+```python solution
+import math
+
+def distance(a, b):
+    return math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2)
+```
+
+<Quiz
+  question="You set k = 1 and test the model on the same fruits it stores. What accuracy will it get?"
+  options={["About 50%", "About 80%", "100%", "It depends on the fruit"]}
+  answer={2}
+  feedback={["It would be a coin flip only if the model ignored the data.", "That's a fair guess for new fruits, but these aren't new.", null, "It doesn't, as long as no two fruits share exactly the same features with different labels."]}
+  explain="Every stored fruit is its own nearest neighbour, at distance 0, so it always copies its own label. Perfect score, and completely meaningless. That's the topic of the next lesson."
+/>
+
+---
+
+## The *recap*
+
+<Recap>
+
+- **k-nearest neighbours**: find the k closest labelled examples, let them vote.
+- "Closest" uses a **distance**, usually straight-line (Euclidean).
+- Small k follows every quirk of the data. Large k smooths things out, and too large ignores the data entirely.
+- Every model draws a **decision boundary** that splits the space into regions.
+
+</Recap>
+
+Next: why that perfect 100% score is a trap, and how to measure a model honestly.

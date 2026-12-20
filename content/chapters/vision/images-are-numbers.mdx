@@ -1,0 +1,205 @@
+```python setup
+import numpy as np
+import matplotlib.pyplot as plt
+
+def smiley(n=16):
+    """The same 16×16 smiley as in the visual: white lines on black, 0–255."""
+    sub = (np.arange(4) + 0.5) / 4
+    t = ((np.arange(n)[:, None] + sub) / n * 2 - 1).ravel()
+    y, x = np.meshgrid(t, t, indexing="ij")
+    d2 = x**2 + y**2
+    ring = (d2 >= 0.5184) & (d2 <= 0.8464)
+    eyes = ((x + 0.33)**2 + (y + 0.25)**2 <= 0.0225) | ((x - 0.33)**2 + (y + 0.25)**2 <= 0.0225)
+    dm2 = x**2 + (y - 0.02)**2
+    mouth = (dm2 >= 0.119025) & (dm2 <= 0.245025) & (y > 0.2)
+    hits = (ring | eyes | mouth).reshape(n, 4, n, 4).sum(axis=(1, 3))
+    return np.round(hits * 255 / 16).astype(np.uint8)
+
+def show(*images, titles=()):
+    fig, axes = plt.subplots(1, len(images), figsize=(3.2 * len(images), 3.2))
+    for ax, im, t in zip(np.atleast_1d(axes), images, list(titles) + [""] * len(images)):
+        ax.imshow(im, cmap="gray", vmin=0, vmax=255)
+        ax.set_title(t)
+        ax.axis("off")
+    plt.show()
+```
+
+## Zoom in until it's a *spreadsheet*
+
+You see a face. The computer sees this:
+
+<PixelZoom />
+
+Drag the zoom slider all the way up. The picture breaks into little squares, and each square turns out to be a number.
+
+Each square is a **pixel**, short for "picture element". In a greyscale image, each pixel is one number: how bright that spot is. By convention 0 is black, 255 is white, and everything in between is a shade of grey.
+
+Tap the pixel at row 5, column 4. It's part of the left eye, and it's 175: a light grey. Rows count down from the top and columns count across from the left, both starting at 0, the same way Python counts.
+
+Then switch to **Paint** and draw on it. You aren't really drawing. You're changing numbers in the grid.
+
+<KeyIdea>
+To a computer, an image is a *grid of numbers*. Nothing more.
+</KeyIdea>
+
+<UnderTheHood title="Why 0 to 255?">
+Each pixel is usually stored in one **byte**: 8 bits, which can hold 2⁸ = 256 different values, 0 to 255. That's enough steps of grey that your eye can't see the jumps between them. In NumPy this type is called `uint8`, an unsigned 8-bit integer. Medical scans and camera RAW files often use 12 or 16 bits per pixel for finer steps.
+</UnderTheHood>
+
+---
+
+## How many *numbers*?
+
+The smiley is 16 pixels wide and 16 tall: 16 × 16 = 256 numbers. That's tiny. Most images a network sees are bigger.
+
+<Predict
+  question="A classic dataset of handwritten digits (MNIST) uses greyscale images 28 pixels wide and 28 tall. How many numbers is one image?"
+  min={0}
+  max={2000}
+  step={1}
+  answer={784}
+  explain="28 × 28 = 784. A network that reads MNIST digits takes 784 numbers in and says which digit they show."
+/>
+
+Real photos are far bigger. A 12-megapixel phone photo has 12 million pixels, and in colour each pixel needs three numbers, so that's 36 million numbers for one snapshot.
+
+---
+
+## Colour is three *grids*
+
+Screens make every colour by mixing three lights: red, green and blue. So a colour pixel stores three numbers, one per light, each from 0 to 255. Put all the red numbers together and you get a grid. Same for green and for blue. A colour image is three greyscale grids stacked on top of each other. Each grid is called a **channel**.
+
+<RGBLayers />
+
+Tap a few pixels. The white walls of the house have all three numbers high. The sky is mostly blue with some green. The sun is (255, 210, 60): lots of red and green light, little blue.
+
+<Quiz
+  question="A pixel reads R 255, G 255, B 0. What colour do you see?"
+  options={["Brown", "Yellow", "White", "Olive green"]}
+  answer={1}
+  feedback={[
+    "Brown needs much less light overall, more like (150, 90, 40).",
+    null,
+    "White needs all three lights on full: (255, 255, 255). Here blue is off.",
+    "Olive is a darker mix, more like (128, 128, 0). Both lights here are on full.",
+  ]}
+  explain="Red light plus green light makes yellow. It feels odd if you learned paint mixing, where colours subtract. Light adds up."
+/>
+
+---
+
+## Images in *Python*
+
+In Python, an image is a NumPy array. A greyscale image has two dimensions, rows and columns. Run this to load the smiley from the visual:
+
+```python run title="The smiley as an array"
+img = smiley(16)
+print("shape:", img.shape, " type:", img.dtype)
+print("row 5, column 4:", img[5, 4])
+print()
+print("rows 3–7, columns 2–7 (around the left eye):")
+print(img[3:8, 2:8])
+show(img, titles=["smiley(16)"])
+```
+
+`img[5, 4]` is the pixel at row 5, column 4. `img[3:8, 2:8]` slices out a small rectangle. `plt.imshow` with `cmap="gray"` turns the numbers back into shades.
+
+A colour image has a third dimension for the channels: shape `(height, width, 3)`. `photo[5, 4]` is then three numbers, and `photo[:, :, 0]` is the whole red grid.
+
+---
+
+## Your turn: edit the *pixels*
+
+Since an image is numbers, editing it is arithmetic. To make a negative, every pixel becomes 255 minus itself: black turns white, white turns black.
+
+```python exercise title="invert(img)" hint="NumPy does arithmetic on every element at once: 255 - img."
+def invert(img):
+    # return the negative of a 0–255 image
+    ...
+```
+
+```python tests
+_small = np.array([[0, 255], [100, 30]], dtype=np.uint8)
+assert np.array_equal(invert(_small), [[255, 0], [155, 225]]), "each pixel v should become 255 - v"
+assert invert(smiley(16)).shape == (16, 16), "the image should keep its shape"
+assert np.array_equal(invert(invert(smiley(16))), smiley(16)), "inverting twice should give back the original"
+```
+
+```python solution
+def invert(img):
+    return 255 - img
+```
+
+Brightening looks just as easy: add a number. But watch what happens to a pixel that's already bright:
+
+```python run title="A trap: numbers that wrap around"
+bright = np.array([[200]], dtype=np.uint8)
+print("200 + 100 as uint8:", bright + 100)
+print("200 + 100 as int:  ", bright.astype(int) + 100)
+```
+
+A byte can't hold 300, so it wraps round to 300 − 256 = 44: a bright pixel goes dark. The fix is to do the maths in a bigger type, then **clip** the result back into 0–255.
+
+```python exercise title="brighten(img, amount)" hint="img.astype(int) + amount, then np.clip(..., 0, 255), then .astype(np.uint8)."
+def brighten(img, amount):
+    # add amount to every pixel without wrapping around
+    # keep the result between 0 and 255 and return it as uint8
+    ...
+```
+
+```python tests
+_b = brighten(np.array([[200, 10]], dtype=np.uint8), 100)
+assert _b[0, 0] == 255, f"200 + 100 should clip to 255, got {_b[0, 0]}"
+assert _b[0, 1] == 110, f"10 + 100 should be 110, got {_b[0, 1]}"
+assert brighten(np.array([[20]], dtype=np.uint8), -50)[0, 0] == 0, "20 - 50 should clip to 0"
+assert brighten(smiley(16), 30).dtype == np.uint8, "return a uint8 image"
+```
+
+```python solution
+def brighten(img, amount):
+    return np.clip(img.astype(int) + amount, 0, 255).astype(np.uint8)
+```
+
+```python run title="All three side by side"
+show(img, invert(img), brighten(img, 120), titles=["original", "inverted", "brightened"])
+```
+
+---
+
+## What the computer *doesn't* see
+
+You look at the smiley and see a face. The computer has 256 numbers and no idea which ones are next to each other, or which belong to an eye. Here's how fragile that is. Move the whole face one pixel to the right:
+
+```python run title="Shift the face by one pixel"
+shifted = np.zeros_like(img)
+shifted[:, 1:] = img[:, :-1]      # every pixel moves one column right
+changed = (shifted != img).mean()
+print(f"{changed:.1%} of the numbers changed")
+show(img, shifted, titles=["original", "one pixel right"])
+```
+
+To you the two pictures are the same face. As lists of numbers, 62.5% of them changed. A model that compares raw pixel positions would treat them as very different images.
+
+What we want is a way to look for *patterns*, such as "a bright curve" or "a dark dot with a ring around it", wherever they are in the picture. That's what the next lesson builds.
+
+<DeepDive title="A plain network ignores the layout">
+A fully connected network (chapter 5's kind) takes the 256 pixels as a flat list. Shuffle the pixel order the same way for every image, train again, and it learns just as well: nothing in its design knows that pixel 17 sits next to pixel 18. It has to learn every spatial relationship from data, separately for every position. Convolutional networks build the layout in. Their units look at small neighbourhoods and reuse the same weights everywhere, which is why they need far fewer examples to learn to see.
+</DeepDive>
+
+<UnderTheHood title="How images go into a network">
+Before training, pixel values are usually scaled from 0–255 to 0–1 (divide by 255), and often normalised further by subtracting the dataset's mean and dividing by its standard deviation, per channel. Networks train better on small numbers centred near zero.
+
+Libraries also disagree about the order of dimensions. PyTorch stacks a batch of colour images as `(N, C, H, W)`: images, channels, height, width. TensorFlow and most image files use channels last: `(N, H, W, C)`. Mixing them up is a common bug.
+</UnderTheHood>
+
+<Recap>
+
+- A greyscale image is a grid of numbers, one per **pixel**, from 0 (black) to 255 (white).
+- A colour image is three grids, the red, green and blue **channels**.
+- In Python an image is a NumPy array: `img[row, col]`, shape `(H, W)` or `(H, W, 3)`.
+- Pixel values are bytes: do arithmetic in a bigger type and clip, or they wrap around.
+- Moving a picture by one pixel changes most of its numbers, so we need detectors that find patterns anywhere.
+
+</Recap>
+
+Next: a small sliding window that lights up wherever it finds a pattern.

@@ -1,0 +1,357 @@
+## Project: untangle the *spiral*
+
+<Brief
+  goal="Build a one-hidden-layer neural network from scratch in NumPy and train it to separate two interleaved spirals."
+  time="30 min"
+  skills={["NumPy", "Forward pass", "Backpropagation", "Gradient descent", "Gradient checking"]}
+>
+
+Two spirals wind around each other. No straight line comes close to separating them, and a hand-made feature won't either. You'll write every part of a neural network yourself: the starting weights, the forward pass, the gradients, and the training loop. The one thing you're given is the maths for the gradients.
+
+</Brief>
+
+The code cells share memory, like a notebook. Run them in order.
+
+```python setup
+import numpy as np
+import matplotlib.pyplot as plt
+
+def make_spiral(n, seed, noise=0.04, turns=1.25):
+    """n points on two interleaved spirals. Label 0 and 1 alternate."""
+    rng = np.random.default_rng(seed)
+    i = np.arange(n)
+    label = i % 2
+    t = (i // 2) / (n / 2) * turns * 2 * np.pi
+    r = 0.08 + t / (turns * 2 * np.pi) * 0.85
+    angle = t + label * np.pi
+    X = np.column_stack([r * np.cos(angle), r * np.sin(angle)]) + rng.normal(0, noise, (n, 2))
+    return X, label.astype(float)
+
+X, y = make_spiral(200, seed=0)
+X_test, y_test = make_spiral(200, seed=1)
+
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+def plot_boundary(predict_fn, X, y, title=""):
+    """Shade the plane by predict_fn's probability and draw the 0.5 boundary."""
+    g = np.linspace(-1.15, 1.15, 160)
+    gx, gy = np.meshgrid(g, g)
+    p = predict_fn(np.column_stack([gx.ravel(), gy.ravel()])).reshape(gx.shape)
+    plt.contourf(gx, gy, p, levels=[0, 0.5, 1], colors=["C0", "C1"], alpha=0.15)
+    plt.contour(gx, gy, p, levels=[0.5], colors="C2", linewidths=2)
+    plt.scatter(X[:, 0], X[:, 1], c=np.where(y == 1, "C1", "C0"), s=12)
+    plt.gca().set_aspect("equal")
+    plt.title(title)
+    plt.show()
+
+def _fit_line(X, y, steps=2000, lr=0.5):
+    w, b = np.zeros(2), 0.0
+    for _ in range(steps):
+        e = sigmoid(X @ w + b) - y
+        w -= lr * X.T @ e / len(y)
+        b -= lr * e.mean()
+    return w, b
+```
+
+---
+
+<Milestone n={1} title="Meet the spiral" />
+
+`X` holds 200 points, one per row, and `y` their labels. `X_test` and `y_test` are 200 more points from the same spirals, kept aside to check the network at the end.
+
+```python run autorun title="Look at the data, and the best straight line"
+w, b = _fit_line(X, y)
+print(f"logistic regression (a straight line): {np.mean((sigmoid(X @ w + b) > 0.5) == y):.0%} right")
+plot_boundary(lambda Z: sigmoid(Z @ w + b), X, y, title="The best a straight line can do")
+```
+
+A straight line gets 60%, barely better than guessing. Your network will need to bend the boundary into a spiral of its own.
+
+The plan, one hidden layer of tanh units and a sigmoid output:
+
+$$
+H = \tanh(XW_1 + b_1), \qquad p = \sigma(HW_2 + b_2)
+$$
+
+---
+
+<Milestone n={2} title="Initialise the weights" />
+
+Store the parameters in a dictionary. Weights start random so the hidden units differ (otherwise they'd learn identical features). Scale them by $1/\sqrt{\text{fan-in}}$ so signals stay a sensible size. Biases start at zero.
+
+| Name | Shape | Start |
+| --- | --- | --- |
+| `W1` | `(n_in, n_hidden)` | normal, standard deviation $1/\sqrt{n_\text{in}}$ |
+| `b1` | `(n_hidden,)` | zeros |
+| `W2` | `(n_hidden, 1)` | normal, standard deviation $1/\sqrt{n_\text{hidden}}$ |
+| `b2` | `(1,)` | zeros |
+
+```python exercise title="init_params(n_in, n_hidden, seed)" hint="rng = np.random.default_rng(seed). Then rng.normal(0, 1 / np.sqrt(n_in), (n_in, n_hidden)) for W1, np.zeros(n_hidden) for b1, and the same idea for W2 and b2."
+def init_params(n_in, n_hidden, seed=0):
+    rng = np.random.default_rng(seed)
+    # return {"W1": ..., "b1": ..., "W2": ..., "b2": ...}
+    ...
+```
+
+```python tests
+_P = init_params(2, 16, seed=0)
+for _k, _s in [("W1", (2, 16)), ("b1", (16,)), ("W2", (16, 1)), ("b2", (1,))]:
+    assert _k in _P, f"the dictionary needs a '{_k}' entry"
+    assert np.shape(_P[_k]) == _s, f"{_k} should have shape {_s}, got {np.shape(_P[_k])}"
+assert np.all(_P["b1"] == 0) and np.all(_P["b2"] == 0), "biases should start at zero"
+assert np.std(_P["W1"][0]) > 0, "the hidden units' weights should differ from each other"
+_big = init_params(400, 300, seed=1)
+assert 0.045 < _big["W1"].std() < 0.055, f"W1 should have standard deviation 1/√400 = 0.05, got {_big['W1'].std():.3f}"
+assert 0.052 < _big["W2"].std() < 0.064, f"W2 should have standard deviation 1/√300 ≈ 0.058, got {_big['W2'].std():.3f}"
+assert np.array_equal(init_params(2, 8, seed=5)["W1"], init_params(2, 8, seed=5)["W1"]), "the same seed should give the same weights"
+```
+
+```python solution
+def init_params(n_in, n_hidden, seed=0):
+    rng = np.random.default_rng(seed)
+    return {
+        "W1": rng.normal(0, 1 / np.sqrt(n_in), (n_in, n_hidden)),
+        "b1": np.zeros(n_hidden),
+        "W2": rng.normal(0, 1 / np.sqrt(n_hidden), (n_hidden, 1)),
+        "b2": np.zeros(1),
+    }
+```
+
+---
+
+<Milestone n={3} title="The forward pass" />
+
+Compute the hidden layer `H`, then the probabilities `p`. Return both: the backward pass will need `H`.
+
+`H @ W2 + b2` has shape `(n, 1)`. Flatten it with `.ravel()` so `p` has shape `(n,)`, like `y`.
+
+```python exercise title="forward(params, X)" hint="H = np.tanh(X @ params['W1'] + params['b1']), then p = sigmoid(H @ params['W2'] + params['b2']).ravel(). Return p, H."
+def forward(params, X):
+    # return (p, H): p has shape (n,), H has shape (n, n_hidden)
+    ...
+```
+
+```python tests
+_P = init_params(2, 16, seed=0)
+_p, _H = forward(_P, X)
+assert np.shape(_H) == (200, 16), f"H should have one row per point and one column per hidden unit: (200, 16), got {np.shape(_H)}"
+assert np.shape(_p) == (200,), f"p should have shape (200,), got {np.shape(_p)}. Did you .ravel() it?"
+assert np.all((_H > -1) & (_H < 1)), "H comes out of tanh, so every value should be between −1 and 1"
+assert np.all((_p > 0) & (_p < 1)), "p comes out of the sigmoid, so every value should be between 0 and 1"
+_Q = {"W1": np.array([[1.0, -1.0]]), "b1": np.array([0.0, 0.5]), "W2": np.array([[2.0], [1.0]]), "b2": np.array([-0.5])}
+_pq, _Hq = forward(_Q, np.array([[0.3]]))
+_h = np.tanh([0.3, 0.2])
+assert np.allclose(_Hq, [_h]) and np.isclose(_pq[0], sigmoid(2 * _h[0] + _h[1] - 0.5)), "check the order: X @ W1 + b1, tanh, then H @ W2 + b2, sigmoid"
+```
+
+```python solution
+def forward(params, X):
+    H = np.tanh(X @ params["W1"] + params["b1"])
+    p = sigmoid(H @ params["W2"] + params["b2"]).ravel()
+    return p, H
+```
+
+---
+
+<Milestone n={4} title="The backward pass" />
+
+Now the slope of the mean log loss for every parameter. Work backwards from the output, one step at a time. Here, $n$ is the number of points and $\odot$ means element-wise multiplication.
+
+| Step | Formula | NumPy |
+| --- | --- | --- |
+| Output error | $\delta_2 = (p - y)/n$ | `d2 = ((p - y) / n)[:, None]` |
+| Output weights | $\partial W_2 = H^\top \delta_2$, $\ \partial b_2 = \sum \delta_2$ | `H.T @ d2`, `d2.sum(axis=0)` |
+| Back into $H$ | $\partial H = \delta_2 W_2^\top$ | `d2 @ W2.T` |
+| Through tanh | $\delta_1 = \partial H \odot (1 - H^2)$ | `dH * (1 - H**2)` |
+| Hidden weights | $\partial W_1 = X^\top \delta_1$, $\ \partial b_1 = \sum \delta_1$ | `X.T @ d1`, `d1.sum(axis=0)` |
+
+<UnderTheHood title="Where these formulas come from">
+Every row is the chain rule: the slope of the loss with respect to something equals the slope with respect to the next thing, times how much the next thing depends on it.
+
+- **Output error.** For a sigmoid followed by log loss, the slope with respect to the score $z_2$ simplifies to $p - y$, exactly as in logistic regression. Dividing by $n$ is because the loss is a mean.
+- **Output weights.** $z_2 = HW_2 + b_2$ is logistic regression on the hidden features, so its weight gradient is "features times error": $H^\top \delta_2$.
+- **Back into $H$.** Each hidden unit affected the score through its weight in $W_2$, so its share of the blame is $\delta_2$ times that weight.
+- **Through tanh.** $\frac{d}{dz}\tanh(z) = 1 - \tanh^2(z) = 1 - H^2$. Units that are saturated (near ±1) pass back almost nothing.
+- **Hidden weights.** Same pattern as the output layer, with $X$ as the inputs: $X^\top \delta_1$.
+</UnderTheHood>
+
+<DeepDive title="Why the output error is so simple">
+With $p = \sigma(z)$ and $L = -[y\log p + (1-y)\log(1-p)]$:
+
+$$
+\frac{\partial L}{\partial p} = -\frac{y}{p} + \frac{1-y}{1-p} = \frac{p - y}{p(1-p)}, \qquad \frac{\partial p}{\partial z} = p(1-p)
+$$
+
+Multiply them and the $p(1-p)$ cancels: $\partial L / \partial z = p - y$. The same cancellation happens for softmax with cross-entropy, which is why those pairs are almost always used together. Chapter 6 turns this table into a general algorithm that works for any network: backpropagation.
+</DeepDive>
+
+The first line is done for you.
+
+```python exercise title="backward(params, X, y, H, p)" hint="Follow the table top to bottom. You need params['W2'] for dH. Return a dict with the same keys and shapes as params."
+def backward(params, X, y, H, p):
+    n = len(y)
+    d2 = ((p - y) / n)[:, None]      # output error, shape (n, 1)
+    # dW2, db2 = ...
+    # dH = ...
+    # d1 = ...
+    # dW1, db1 = ...
+    # return {"W1": dW1, "b1": db1, "W2": dW2, "b2": db2}
+    ...
+```
+
+```python tests
+_P = init_params(2, 5, seed=3)
+_Xs, _ys = X[:20], y[:20]
+_p, _H = forward(_P, _Xs)
+_g = backward(_P, _Xs, _ys, _H, _p)
+
+def _loss(P):
+    pp = np.clip(forward(P, _Xs)[0], 1e-12, 1 - 1e-12)
+    return -np.mean(_ys * np.log(pp) + (1 - _ys) * np.log(1 - pp))
+
+for _k in ["W2", "b2", "W1", "b1"]:
+    assert isinstance(_g, dict) and _k in _g, f"backward should return a dict with a gradient for '{_k}'"
+    assert np.shape(_g[_k]) == _P[_k].shape, f"the gradient for {_k} should have shape {_P[_k].shape}, got {np.shape(_g[_k])}"
+    _num = np.zeros_like(_P[_k])
+    for _i in np.ndindex(_P[_k].shape):
+        _old = _P[_k][_i]
+        _P[_k][_i] = _old + 1e-5
+        _up = _loss(_P)
+        _P[_k][_i] = _old - 1e-5
+        _down = _loss(_P)
+        _P[_k][_i] = _old
+        _num[_i] = (_up - _down) / 2e-5
+    assert np.allclose(_g[_k], _num, atol=1e-6), f"the gradient for {_k} doesn't match the slope measured by nudging each weight. Check that row of the table."
+```
+
+```python solution
+def backward(params, X, y, H, p):
+    n = len(y)
+    d2 = ((p - y) / n)[:, None]
+    dW2 = H.T @ d2
+    db2 = d2.sum(axis=0)
+    dH = d2 @ params["W2"].T
+    d1 = dH * (1 - H ** 2)
+    dW1 = X.T @ d1
+    db1 = d1.sum(axis=0)
+    return {"W1": dW1, "b1": db1, "W2": dW2, "b2": db2}
+```
+
+The tests ran a **gradient check**: nudge each weight by 0.00001 in both directions, measure how the loss changes, and compare with your formula. It's slow, but it's the standard way to catch bugs in a backward pass.
+
+---
+
+<Milestone n={5} title="Train it" />
+
+Put it together. Each epoch: forward, record the loss, backward, then step every parameter downhill. This is full-batch gradient descent: every step uses all 200 points.
+
+```python exercise title="train(X, y, n_hidden, lr, epochs, seed)" hint="params = init_params(2, n_hidden, seed). In the loop: p, H = forward(params, X); record the log loss of p; grads = backward(params, X, y, H, p); then for each key k: params[k] -= lr * grads[k]."
+def train(X, y, n_hidden=16, lr=1.0, epochs=3000, seed=0):
+    params = init_params(X.shape[1], n_hidden, seed)
+    losses = []
+    for epoch in range(epochs):
+        # forward, record the loss, backward, step
+        ...
+    return params, losses
+```
+
+```python tests
+_P, _L = train(X, y)
+assert len(_L) == 3000, "record one loss per epoch"
+assert 0.6 < _L[0] < 0.8, f"the first loss should be near log(2) ≈ 0.69, got {_L[0]:.3f}"
+assert _L[-1] < 0.15, f"after 3,000 epochs the loss should be below 0.15, got {_L[-1]:.3f}"
+_acc = np.mean((forward(_P, X)[0] > 0.5) == y)
+assert _acc >= 0.95, f"training accuracy should reach at least 95%, got {_acc:.0%}"
+```
+
+```python solution
+def train(X, y, n_hidden=16, lr=1.0, epochs=3000, seed=0):
+    params = init_params(X.shape[1], n_hidden, seed)
+    losses = []
+    for epoch in range(epochs):
+        p, H = forward(params, X)
+        pc = np.clip(p, 1e-12, 1 - 1e-12)
+        losses.append(-np.mean(y * np.log(pc) + (1 - y) * np.log(1 - pc)))
+        grads = backward(params, X, y, H, p)
+        for k in params:
+            params[k] -= lr * grads[k]
+    return params, losses
+```
+
+```python run autorun title="Watch the loss"
+params, losses = train(X, y)
+plt.plot(losses)
+plt.xlabel("epoch")
+plt.ylabel("log loss")
+plt.title("Training a 16-unit network on the spiral")
+plt.show()
+print(f"loss after 500 epochs: {losses[500]:.3f}, after 3000: {losses[-1]:.3f}")
+```
+
+Look at the shape. For the first thousand or so epochs the loss creeps along a **plateau**, then it drops steeply. The network spends that time slowly arranging its hidden units, and once they line up with the spiral, progress is fast. Plateaus like this are common, and a reason not to give up on a run too early.
+
+---
+
+<Milestone n={6} title="Check it on new points" />
+
+The real test: points the network has never seen.
+
+```python exercise title="accuracy(params, X, y)" hint="p, _ = forward(params, X), then return the mean of (p > 0.5) == y as a float."
+def accuracy(params, X, y):
+    # fraction of points where the network's 0.5 cut-off gives the right label
+    ...
+```
+
+```python tests
+_a = accuracy(params, X_test, y_test)
+assert isinstance(_a, float), "return a plain float, e.g. with float(...)"
+assert 0 <= _a <= 1, "accuracy is a fraction between 0 and 1"
+assert _a >= 0.95, f"the trained network should get at least 95% of the test points, got {_a:.0%}"
+_Z = init_params(2, 16, seed=0)
+_Z["W2"][:] = 0
+_Z["b2"][:] = 5.0
+assert abs(accuracy(_Z, X, y) - np.mean(y == 1)) < 1e-12, "a network that always says class 1 should score the share of class 1 points"
+```
+
+```python solution
+def accuracy(params, X, y):
+    p, _ = forward(params, X)
+    return float(np.mean((p > 0.5) == y))
+```
+
+```python run autorun title="The untangled spiral"
+print(f"training accuracy: {accuracy(params, X, y):.1%}")
+print(f"test accuracy:     {accuracy(params, X_test, y_test):.1%}")
+plot_boundary(lambda Z: forward(params, Z)[0], X_test, y_test, title="Your network, on points it never saw")
+```
+
+About 98% on new points, from a network you wrote line by line. The boundary winds between the arms of the spiral, made from 16 tanh units, each of which can only draw a straight line on its own.
+
+---
+
+## You built a *neural network*
+
+No libraries beyond NumPy: random initialisation, a forward pass, hand-derived gradients checked numerically, and a training loop that untangles a shape no straight line can.
+
+<Recap>
+
+- `init_params`: random weights scaled by $1/\sqrt{\text{fan-in}}$, zero biases.
+- `forward`: $H = \tanh(XW_1 + b_1)$, then $p = \sigma(HW_2 + b_2)$.
+- `backward`: the chain rule, layer by layer, from the output error $p - y$ back to $W_1$.
+- `train`: forward, loss, backward, step, 3,000 times.
+- A **gradient check** compares your formulas with nudge-and-measure slopes.
+
+</Recap>
+
+<Stretch>
+
+- **ReLU instead of tanh.** Replace `np.tanh` and its slope `1 - H**2` with ReLU and `(H > 0)`. Use `np.sqrt(2 / n_in)` for the starting weights. Does it train faster?
+- **Width.** Try `n_hidden` = 4, 8 and 64. What's the smallest that still untangles the spiral?
+- **A second hidden layer.** Add `W3` and `b3`. You'll need one more row in the backward table.
+- **Mini-batches.** Shuffle the points each epoch and step on batches of 20. Compare the loss curves.
+- **Three spirals.** Use a softmax output with three units and cross-entropy loss.
+
+</Stretch>
+
+Next chapter: backpropagation in general. The table you followed in milestone 4 becomes an algorithm that can differentiate any network.

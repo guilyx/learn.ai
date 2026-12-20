@@ -1,0 +1,209 @@
+## Computers only *count*
+
+A model does arithmetic. It multiplies and adds numbers, and nothing else. So before it can read a single word, text has to become numbers.
+
+The first step is to chop the text into pieces called **tokens**. Each token gets an id: its position in a fixed list of every token the model knows, called the **vocabulary**.
+
+```python setup
+from collections import Counter
+
+toy = {"play": 6, "played": 3, "playing": 4, "player": 2, "say": 5,
+       "saying": 3, "stay": 2, "staying": 2, "sing": 4, "singer": 2}
+words = {tuple(w): n for w, n in toy.items()}
+
+def merge_pair(words, pair):
+    """Glue every neighbouring `pair` into one symbol, in every word."""
+    a, b = pair
+    out = {}
+    for symbols, n in words.items():
+        merged, i = [], 0
+        while i < len(symbols):
+            if i < len(symbols) - 1 and symbols[i] == a and symbols[i + 1] == b:
+                merged.append(a + b)
+                i += 2
+            else:
+                merged.append(symbols[i])
+                i += 1
+        out[tuple(merged)] = n
+    return out
+```
+
+```python run title="A tokeniser in four lines"
+vocab = ["[UNK]", "the", "cat", "sat", "on", "mat", "."]
+text = "the cat sat on the mat ."
+ids = [vocab.index(w) if w in vocab else 0 for w in text.split()]
+print(ids)
+```
+
+Both copies of "the" get id 1. From here on the model never sees letters, only these ids. Try changing the text to "the dog sat on the mat ." and run it again.
+
+---
+
+## Three ways to *chop*
+
+There is more than one way to cut text into tokens. Here are the three main ones. Type your own sentence, or tap one of the examples.
+
+<TokenizerPlayground initialMode="words" />
+
+Things to try:
+
+- In **Words**, pick the "Typos" example. What happens to "lik" and "thiss"?
+- In **Characters**, pick the emoji example.
+- In **Subwords**, drag the merges slider down to 0 and back up.
+
+---
+
+## Words or *letters*?
+
+Each way of chopping has a cost.
+
+**Whole words** give short sequences where each token means a lot. But the vocabulary has to list every word in advance. English alone has hundreds of thousands, plus names, slang, typos and every other language. Anything missing becomes **[UNK]** (unknown), and the model learns nothing from it. "Play", "plays", "played" and "playing" also get four unrelated ids, even though they share a meaning.
+
+**Single characters** fix that. The vocabulary is tiny and almost nothing is unknown. But sentences become about five times longer, and a lone "t" carries almost no meaning. Longer sequences cost more to process, as you'll see in the next chapter.
+
+<Quiz
+  question="A word-level tokeniser trained on news articles meets the word `unfollowable`. What does the model receive?"
+  options={[
+    "The ids for `un`, `follow` and `able`",
+    "The [UNK] id, the same one it gets for any other unknown word",
+    "A new id, added to the vocabulary on the spot",
+    "Nothing: the word is silently dropped",
+  ]}
+  answer={1}
+  feedback={[
+    "That's what a subword tokeniser would do. A word-level one can only look up whole words.",
+    null,
+    "The vocabulary is fixed when the model is trained. A new id would have no learned meaning anyway.",
+    "It isn't dropped. It's replaced by a placeholder, which is almost as bad.",
+  ]}
+  explain="Every word outside the vocabulary collapses into the same [UNK] token, so `unfollowable`, `asdfgh` and a misspelt `teh` all look identical to the model."
+/>
+
+---
+
+## Subwords: the *middle* way
+
+Modern models split text into **subwords**: common words stay whole, rare words break into familiar pieces. The most popular recipe is **byte-pair encoding** (BPE). It learns its pieces from data:
+
+1. Start with every word split into single letters.
+2. Count every pair of neighbouring symbols across the training text.
+3. Glue the most frequent pair into a new token.
+4. Repeat until the vocabulary is the size you want.
+
+<BpeStepper />
+
+Press merge a few times. Watch "ing" appear by merge 5, and watch the text get shorter as the vocabulary grows. Notice merge 8, "playe": BPE counts letters, it doesn't know grammar.
+
+<Analogy title="Shorthand">
+Someone taking notes by hand soon invents shortcuts for the things they write most often: "w/" for "with", "govt" for "government". They never bother with shortcuts for rare words; they spell those out. BPE does the same, and the list of shortcuts it invents is the vocabulary.
+</Analogy>
+
+<UnderTheHood title="Training vs. using a tokeniser">
+Training produces an **ordered list of merges**. To tokenise new text, you split it into small chunks (roughly, words with the space in front of them, so " the" and "The" are different tokens), break each chunk into bytes, then apply the learned merges in the order they were learned, lowest rank first, until no more apply. Merges never cross chunk boundaries, so a token never spans two words.
+
+The tokeniser playground earlier in this lesson works exactly like this. Its BPE was trained in your browser on about 250 words of text and learned 153 merges. Real tokenisers learn tens of thousands of merges from gigabytes of text.
+</UnderTheHood>
+
+---
+
+## Build the merges *yourself*
+
+The core of BPE is one question, asked over and over: which pair of neighbours is most common? The word counts from the visual are loaded as `words`: each word is a tuple of symbols, mapped to how often it appears.
+
+```python exercise title="most_common_pair(words)" hint="Loop over words.items(). zip(symbols, symbols[1:]) gives each neighbouring pair. Add the word's count to a Counter, then return max(pairs, key=pairs.get)."
+def most_common_pair(words):
+    # words looks like {("s", "a", "y"): 5, ("s", "i", "n", "g"): 4, ...}
+    # return the (left, right) pair that appears most often,
+    # counting each word as many times as it appears
+    ...
+```
+
+```python tests
+assert most_common_pair(words) == ("a", "y"), f"in the toy words, 'a' + 'y' appears 27 times; you returned {most_common_pair(words)}"
+assert most_common_pair({("a", "b", "c"): 1, ("b", "c"): 5}) == ("b", "c"), "('b','c') appears 1 + 5 = 6 times"
+assert most_common_pair({("x", "y"): 1, ("x", "y", "z"): 1, ("p", "q"): 3}) == ("p", "q"), "weight each pair by the word's count: ('p','q') appears 3 times, ('x','y') only 2"
+```
+
+```python solution
+def most_common_pair(words):
+    pairs = Counter()
+    for symbols, n in words.items():
+        for a, b in zip(symbols, symbols[1:]):
+            pairs[(a, b)] += n
+    return max(pairs, key=pairs.get)
+```
+
+Now run five merges with it, using the `merge_pair` helper that's already loaded:
+
+```python run title="Five rounds of BPE"
+w = words
+for step in range(1, 6):
+    pair = most_common_pair(w)
+    w = merge_pair(w, pair)
+    print(f"merge {step}: {pair[0]} + {pair[1]} -> {pair[0] + pair[1]}")
+
+print()
+for symbols in w:
+    print(" ".join(symbols))
+```
+
+That loop is the whole training algorithm. Production tokenisers add speed and a few rules, not new ideas.
+
+---
+
+## Tokens in the *wild*
+
+Real tokenisers work on **bytes**, not letters. Every character is stored as one to four bytes, and there are only 256 possible bytes. Start the vocabulary with all 256 and nothing can ever be unknown: emoji, accents and Chinese all just cost more tokens.
+
+```python run title="Characters vs. bytes"
+for text in ["cat", "café", "🎉"]:
+    data = text.encode("utf-8")
+    print(f"{text!r}: {len(text)} character(s), {len(data)} byte(s) -> {list(data)}")
+```
+
+A few facts about real ones:
+
+- GPT-2 had a vocabulary of 50,257 tokens. Newer models use 100,000 to 200,000 or so.
+- In English, one token is about four characters on average. Other languages, and code, often need more tokens for the same meaning.
+- Prices and context limits are counted in tokens, not words.
+
+<Quiz
+  question="Ask a chatbot how many r's are in `strawberry` and it may get it wrong. What's the most likely reason?"
+  options={[
+    "It can't count at all",
+    "It sees a few tokens, something like `str` `aw` `berry`, not individual letters",
+    "`strawberry` isn't in its vocabulary, so it sees [UNK]",
+    "Letters are removed before the model sees the text",
+  ]}
+  answer={1}
+  feedback={[
+    "It can count tokens and words fine. The problem is what it's counting.",
+    null,
+    "Byte-level tokenisers never produce [UNK]. The word is there, just in chunks.",
+    "Nothing is removed. The letters are still in there, but packed inside bigger tokens.",
+  ]}
+  explain="The model only ever sees token ids. The letters inside a token aren't visible to it directly, so spelling questions are surprisingly hard for it."
+/>
+
+<DeepDive title="Where BPE came from, and its cousins">
+BPE began as a data-compression trick (Philip Gage, 1994). Sennrich, Haddow and Birch (2016) adapted it for machine translation so rare words could be spelt out from pieces. GPT-2 (2019) made it **byte-level**, so the 256 byte values form the base vocabulary.
+
+Two cousins are common. **WordPiece** (used by BERT, 30,522 tokens) picks merges that most increase the likelihood of the training data rather than the raw pair count. **Unigram** tokenisation (Kudo, 2018), usually run through the SentencePiece library, starts with a huge vocabulary and prunes it down.
+
+Vocabulary size is a trade-off. Every token needs its own row of numbers in the model (next lesson), and the model must score every token when it predicts the next one. A bigger vocabulary means shorter sequences but more parameters, and more tokens that appear too rarely in training to be learned well. Tokens like " SolidGoldMagikarp" became famous in 2023 for making GPT-3 behave strangely: they were in the vocabulary but almost absent from the training data, so their meaning was never learned.
+</DeepDive>
+
+---
+
+## Text, *tokenised*
+
+<Recap>
+
+- Models only handle numbers, so text is split into **tokens**, and each token is looked up as an id in a fixed **vocabulary**.
+- Whole words leave too much unknown. Single characters make sequences long and each piece nearly meaningless.
+- **Byte-pair encoding** learns subword pieces by repeatedly merging the most common neighbouring pair.
+- Working on bytes means nothing is ever unknown. Some text just costs more tokens.
+
+</Recap>
+
+An id is still just a name, though. Next, each token gets coordinates, and meaning becomes position.

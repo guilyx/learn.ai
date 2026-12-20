@@ -1,0 +1,117 @@
+## How do you teach a computer to *spot* spam?
+
+Computers only do exactly what they're told. For most of computing history, "telling" meant writing rules.
+
+Converting Celsius to Fahrenheit? Easy. One rule:
+
+```python
+def to_fahrenheit(c):
+    return c * 9 / 5 + 32
+```
+
+That rule is complete and will never be wrong. But plenty of problems don't come with a neat formula. Spam is one of them.
+
+---
+
+## Your turn: write the rules
+
+Below are ten real-looking messages. Five are spam. Build a spam filter by switching rules on and off.
+
+<RuleBuilder />
+
+How close did you get? Try a few combinations before moving on.
+
+---
+
+## Why rules *break*
+
+You probably found that every rule catches some spam and also some real messages. "Free" catches the scam, and your friend asking if you're free for lunch.
+
+Hand-written rules run into three walls:
+
+- **Too many cases.** There are endless ways to write a scam. You can't list them all.
+- **Exceptions everywhere.** Each fix creates a new false alarm.
+- **The world changes.** Spammers read your rules too, and adapt.
+
+Now imagine writing rules to recognise a cat in a photo. Pointy ears? Whiskers? Plenty of photos break every rule you can think of, yet a toddler gets it right instantly.
+
+The toddler didn't learn from rules. They learned from **examples**.
+
+---
+
+## Flip it *around*
+
+Here's the idea that the whole field rests on. Instead of writing the rules ourselves, we give the computer lots of examples, *with the right answers*, and let it work out the rules.
+
+<RulesVsExamples />
+
+<KeyIdea>
+Machine learning means getting a computer to find the rules *from examples*, instead of a person writing them.
+</KeyIdea>
+
+<Analogy title="Learning to ride a bike">
+Nobody learns to ride a bike from a manual that says "lean 4° left when drifting right". You wobble, fall, adjust, and your brain works out the rules on its own. You couldn't even write them down afterwards. Machine learning is the computer version of that: try, check against the right answer, adjust.
+</Analogy>
+
+<UnderTheHood title="So what is a 'model'?">
+A **model** is a program whose behaviour is controlled by a set of numbers, called **parameters**. Training means adjusting those numbers until the model's answers match the examples.
+
+A spam model might give each word a score. "Claim" might end up at +2.1, "lunch" at −1.4. Nobody types those numbers in. They come out of training on thousands of labelled messages.
+</UnderTheHood>
+
+<DeepDive title="The formal version">
+We assume examples $(x_i, y_i)$ are drawn from some unknown distribution $\mathcal{D}$. We pick a family of functions $f_\theta$ (the model, with parameters $\theta$) and a loss $\ell$ that measures how wrong a prediction is. Learning is choosing
+
+$$
+\theta^* = \arg\min_\theta \; \frac{1}{n}\sum_{i=1}^{n} \ell\big(f_\theta(x_i),\, y_i\big)
+$$
+
+and hoping it also does well on new samples from $\mathcal{D}$. That hope, called generalisation, is what chapter 1 lesson 4 is about.
+</DeepDive>
+
+---
+
+## When is machine learning the *right* tool?
+
+ML shines when the rules are hard to write down but examples are easy to collect. It's overkill when a simple rule already works.
+
+<Quiz
+  question="Which of these is the best fit for machine learning?"
+  options={[
+    "Adding up the total of a shopping basket",
+    "Checking that a password has at least 8 characters",
+    "Guessing which songs someone will like from what they've played",
+    "Converting kilometres to miles",
+  ]}
+  answer={2}
+  feedback={[
+    "Adding prices is one exact rule. Plain code does it perfectly.",
+    "That's a single, clear rule. No learning needed.",
+    null,
+    "One multiplication. A rule is perfect here.",
+  ]}
+  explain="Taste in music has no tidy formula, but there are millions of examples of what people played and skipped. That's the sweet spot: hard rules, plenty of examples."
+/>
+
+---
+
+## A few words you'll *keep* seeing
+
+| Word | Meaning | In the spam example |
+| --- | --- | --- |
+| **Example** | One thing we learn from | One message |
+| **Feature** | A measurable fact about an example | Number of "!", has a link |
+| **Label** | The right answer for an example | spam / not spam |
+| **Model** | The learned rules | The trained spam filter |
+| **Training** | Adjusting the model to fit the examples | Learning from 10,000 labelled emails |
+| **Prediction** | The model's answer for a new example | "This new email is spam" |
+
+<Recap>
+
+- Some problems are easier to show than to describe.
+- Machine learning flips programming around: examples and answers go in, rules come out.
+- Those learned rules are a **model**, controlled by numbers called **parameters**.
+
+</Recap>
+
+Next, we'll see what examples look like to a computer: points in space.

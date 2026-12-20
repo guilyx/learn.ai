@@ -1,0 +1,378 @@
+## Project: Build a mini *RAG*
+
+<Brief
+  goal="Build a question-answering system that finds answers in a handbook and cites its sources."
+  time="30 min"
+  skills={["Chunking", "TF-IDF vectors", "Cosine similarity", "Prompt assembly", "Citations"]}
+>
+
+Brightwater Makerspace has a short member handbook, and members keep asking the same questions. Build the pipeline that finds the right part of the handbook, assembles a prompt with numbered sources, and answers with a citation. There's no LLM in this browser, so a simple stand-in writes the final answer. Everything else is the real thing.
+
+</Brief>
+
+It's the same pipeline as the retriever you ran in the last lesson, with the same handbook, so your rankings will match it. The code cells share memory, like a notebook: run them in order. Your code is saved on this device.
+
+```python setup
+import re, unicodedata
+import numpy as np
+
+DOCS = {
+    "Opening hours": "Brightwater Makerspace is open from 9am to 9pm on weekdays. At weekends it opens from 10am to 6pm. The space is closed on public holidays. Members with a key fob can get in from 7am every day.",
+    "Membership": "A standard membership costs £30 a month. Students pay £18 a month with a valid student card. A day pass costs £12 and includes a safety induction. You can pause your membership for up to two months a year.",
+    "Laser cutter": "The laser cutter cuts wood and acrylic up to 6 mm thick. Never cut PVC, because it releases toxic chlorine gas. You must finish laser training before using it alone. Book the laser cutter online in one-hour slots.",
+    "3D printers": "There are four 3D printers in the electronics room. PLA filament is free for members, and other materials cost 5p per gram. Prints that take longer than 12 hours need a volunteer's approval. Take your print off the bed as soon as it finishes.",
+    "Woodshop": "Wear safety glasses at all times in the woodshop. The table saw can only be used when a trained volunteer is present. Tie back long hair near anything that spins. Write every injury, however small, in the accident book.",
+    "Events": "Repair Café runs on the first Saturday of every month. Bring broken lamps, toasters or clothes and volunteers will help you fix them. Beginner soldering classes run on Tuesday evenings and cost £10. Children under 14 can come to events with an adult.",
+}
+
+STOPWORDS = set("""a an the and or but is are was were be been being am can could do does did i you your my me we it its of to in on at for
+from with by as if how what when where which who whom why much many there this that these those have has had will would should
+must not no any up so than then them they their our us he she his her him into about after before""".split())
+
+def sentences(text):
+    """Split text into sentences."""
+    return [s for s in re.split(r"(?<=[.!?])\s+", text.strip()) if s]
+
+def tokenize(text):
+    """Lower-case words, without accents, punctuation or stop words, and with a plural 's' trimmed."""
+    text = unicodedata.normalize("NFKD", text.lower())
+    out = []
+    for w in re.findall(r"[a-z0-9]+", text):
+        if w in STOPWORDS:
+            continue
+        if len(w) > 3 and w.endswith("s") and not w.endswith("ss"):
+            w = w[:-1]
+        out.append(w)
+    return out
+```
+
+---
+
+<Milestone n={1} title="Meet the handbook" />
+
+`DOCS` holds six short sections of the handbook. Two helpers are ready for you: `sentences(text)` splits text into sentences, and `tokenize(text)` turns text into the words that matter for search.
+
+```python run title="Peek at the handbook"
+for title, text in DOCS.items():
+    print(f"{title:<14} {len(sentences(text))} sentences, {len(text.split())} words")
+print()
+print(tokenize("Students pay £18 a month with a valid student card."))
+```
+
+Notice what `tokenize` throws away: little words like "a" and "with" (**stop words**) and the "£". It also trims plurals, so "Students" and "student" become the same word. Search works on these cleaned-up words.
+
+---
+
+<Milestone n={2} title="Chunk it" />
+
+Whole documents are too big to paste into a prompt, and a long section matches too many questions. So RAG systems split documents into **chunks**. Here, a chunk is a group of consecutive sentences.
+
+```python exercise title="chunk(text, size)" hint="s = sentences(text), then join s[i:i + size] with spaces, for i in range(0, len(s), size)."
+def chunk(text, size=2):
+    # Split the text into sentences, then put every `size` sentences together.
+    # Return a list of strings.
+    ...
+
+CHUNKS = []
+for title, text in DOCS.items():
+    for piece in chunk(text, 2) or []:
+        CHUNKS.append({"id": len(CHUNKS), "doc": title, "text": piece})
+print(len(CHUNKS), "chunks")
+print(CHUNKS[:1])
+```
+
+```python tests
+assert chunk("A. B. C.", 2) == ["A. B.", "C."], "chunk('A. B. C.', 2) should be ['A. B.', 'C.']: the last chunk can be shorter"
+assert chunk(DOCS["Membership"], 1) == sentences(DOCS["Membership"]), "with size=1, each sentence is its own chunk"
+assert len(chunk(DOCS["Membership"], 2)) == 2, "4 sentences in chunks of 2 should give 2 chunks"
+assert len(CHUNKS) == 12, f"6 sections × 2 chunks should give 12 chunks, got {len(CHUNKS)}"
+```
+
+```python solution
+def chunk(text, size=2):
+    s = sentences(text)
+    return [" ".join(s[i:i + size]) for i in range(0, len(s), size)]
+
+CHUNKS = []
+for title, text in DOCS.items():
+    for piece in chunk(text, 2) or []:
+        CHUNKS.append({"id": len(CHUNKS), "doc": title, "text": piece})
+print(len(CHUNKS), "chunks")
+print(CHUNKS[:1])
+```
+
+Each chunk remembers which section it came from. That's what lets you cite it later.
+
+---
+
+<Milestone n={3} title="Turn text into vectors" />
+
+To compare a question with a chunk, turn both into vectors. Give each word in the handbook one position in the vector, and count how often it appears. That's a **bag of words**.
+
+Some words say more than others. "pvc" appears in one chunk, "cost" in several. So multiply each count by the word's **IDF** (inverse document frequency): bigger for rarer words. Count × IDF is called **TF-IDF**. Finally, scale the vector to length 1, so that a dot product between two vectors is their cosine similarity (chapter 8).
+
+```python exercise title="embed(text)" hint="v = np.zeros(len(VOCAB)); for each word in tokenize(text) that is in INDEX, v[INDEX[word]] += 1. Then v = v * IDF, and divide by np.linalg.norm(v) if it isn't 0."
+VOCAB = sorted({w for c in CHUNKS for w in tokenize(c["text"])})
+INDEX = {w: i for i, w in enumerate(VOCAB)}
+df = np.zeros(len(VOCAB))
+for c in CHUNKS:
+    for w in set(tokenize(c["text"])):
+        df[INDEX[w]] += 1
+IDF = np.log((1 + len(CHUNKS)) / (1 + df)) + 1   # rarer words get bigger weights
+
+def embed(text):
+    # 1. count each known word of tokenize(text) into a vector of zeros
+    # 2. multiply by IDF
+    # 3. divide by the vector's length (np.linalg.norm), unless the length is 0
+    ...
+
+print(len(VOCAB), "different words in the handbook")
+```
+
+```python tests
+_v = embed("Students pay £18 a month")
+assert isinstance(_v, np.ndarray) and _v.shape == (len(VOCAB),), "return a NumPy array with one number per vocabulary word"
+assert abs(np.linalg.norm(_v) - 1) < 1e-9, "scale the vector to length 1 by dividing by np.linalg.norm(v)"
+assert np.allclose(embed("wifi password"), 0), "text with no known words should give all zeros, not an error or NaN"
+_w = embed("membership pvc")
+assert _w[INDEX["pvc"]] > _w[INDEX["membership"]] > 0, "'pvc' (in 1 chunk) should weigh more than 'membership' (in 2): multiply by IDF"
+assert abs(embed("laser laser cutter") @ embed("cutter laser laser") - 1) < 1e-9, "word order shouldn't matter"
+```
+
+```python solution
+VOCAB = sorted({w for c in CHUNKS for w in tokenize(c["text"])})
+INDEX = {w: i for i, w in enumerate(VOCAB)}
+df = np.zeros(len(VOCAB))
+for c in CHUNKS:
+    for w in set(tokenize(c["text"])):
+        df[INDEX[w]] += 1
+IDF = np.log((1 + len(CHUNKS)) / (1 + df)) + 1   # rarer words get bigger weights
+
+def embed(text):
+    v = np.zeros(len(VOCAB))
+    for w in tokenize(text):
+        if w in INDEX:
+            v[INDEX[w]] += 1
+    v = v * IDF
+    n = np.linalg.norm(v)
+    return v / n if n > 0 else v
+
+print(len(VOCAB), "different words in the handbook")
+```
+
+---
+
+<Milestone n={4} title="Retrieve the best chunks" />
+
+Now score every chunk against the question and keep the top k. All the chunk vectors go in one matrix, `CHUNK_VECS`, with one row per chunk. Because every vector has length 1, one matrix-vector product gives all twelve cosine similarities at once.
+
+```python exercise title="retrieve(question, k)" hint="scores = CHUNK_VECS @ embed(question). np.argsort(-scores, kind='stable')[:k] gives the best indices. Return [(float(scores[i]), CHUNKS[i]) for i in them]."
+CHUNK_VECS = np.array([embed(c["text"]) for c in CHUNKS])
+
+def retrieve(question, k=3):
+    # Return the k best chunks as a list of (score, chunk) pairs, best first.
+    ...
+
+for score, c in retrieve("How much does a student membership cost?", 3) or []:
+    print(f"{score:.2f}  [{c['doc']}] {c['text'][:60]}…")
+```
+
+```python tests
+assert len(retrieve("laser", 3)) == 3, "return exactly k results"
+_s = [s for s, _ in retrieve("student membership cost", 4)]
+assert _s == sorted(_s, reverse=True), "put the best score first"
+_top = lambda q: retrieve(q, 1)[0][1]["text"]
+assert "Students pay" in _top("How much does a student membership cost?"), "the student price chunk should come first for a student membership question"
+assert "At weekends" in _top("When does it open at weekends?"), "the weekend opening chunk should come first"
+assert "PVC" in _top("Can I cut PVC on the laser cutter?"), "the chunk with the PVC warning should come first"
+assert "safety glasses" in _top("Do I need safety glasses in the woodshop?"), "the woodshop safety chunk should come first"
+```
+
+```python solution
+CHUNK_VECS = np.array([embed(c["text"]) for c in CHUNKS])
+
+def retrieve(question, k=3):
+    scores = CHUNK_VECS @ embed(question)
+    best = np.argsort(-scores, kind="stable")[:k]
+    return [(float(scores[i]), CHUNKS[i]) for i in best]
+
+for score, c in retrieve("How much does a student membership cost?", 3) or []:
+    print(f"{score:.2f}  [{c['doc']}] {c['text'][:60]}…")
+```
+
+Those four tests are a tiny **retrieval evaluation**: questions with a known right passage. Real teams keep hundreds of them and rerun them after every change.
+
+---
+
+<Milestone n={5} title="Assemble the prompt" />
+
+The retrieved chunks go into the prompt, each with a number the model can cite. The instructions at the top tell the model to stick to the sources and admit when the answer isn't there.
+
+```python exercise title="build_prompt(question, hits)" hint="for n, (score, c) in enumerate(hits, start=1): add a line [n] (doc) text. Then add an empty line, the Question line and Answer:"
+def build_prompt(question, hits):
+    lines = [
+        "Answer the question using only the sources below.",
+        "Cite sources like [1]. If the answer isn't there, say so.",
+        "",
+    ]
+    # Add one line per hit, like:  [1] (Membership) A standard membership costs…
+    # Then an empty line, "Question: <the question>" and finally "Answer:"
+    ...
+    return "\n".join(lines)
+
+q = "How much does a student membership cost?"
+print(build_prompt(q, retrieve(q, 2)))
+```
+
+```python tests
+_q = "How much does a student membership cost?"
+_p = build_prompt(_q, retrieve(_q, 2))
+assert isinstance(_p, str), "return the prompt as one string"
+assert "[1] (Membership) A standard membership costs £30 a month." in _p, "each source line should look like: [1] (Membership) A standard membership costs…"
+assert "[2]" in _p and "[3]" not in _p, "number exactly as many sources as you were given"
+assert f"Question: {_q}" in _p, "include a line 'Question: ' followed by the question"
+assert _p.rstrip().endswith("Answer:"), "finish with 'Answer:' so the model knows its reply comes next"
+assert _p.index("[1]") < _p.index("[2]") < _p.index("Question:"), "list the sources in order, before the question"
+```
+
+```python solution
+def build_prompt(question, hits):
+    lines = [
+        "Answer the question using only the sources below.",
+        "Cite sources like [1]. If the answer isn't there, say so.",
+        "",
+    ]
+    for n, (score, c) in enumerate(hits, start=1):
+        lines.append(f"[{n}] ({c['doc']}) {c['text']}")
+    lines += ["", f"Question: {question}", "Answer:"]
+    return "\n".join(lines)
+
+q = "How much does a student membership cost?"
+print(build_prompt(q, retrieve(q, 2)))
+```
+
+This string is exactly what you would send to a real LLM.
+
+---
+
+<Milestone n={6} title="Answer with sources" />
+
+With no LLM available, write a stand-in: look through the sentences of the retrieved chunks and return the one that best matches the question, followed by its source number. If nothing matches well enough, say so instead of guessing.
+
+```python exercise title="answer(question)" hint="Loop over enumerate(retrieve(question, k), start=1). For each sentence in sentences(c['text']), score = embed(sentence) @ embed(question). Keep the best sentence and its n."
+def answer(question, k=3, min_score=0.1):
+    # 1. hits = retrieve(question, k)
+    # 2. score every sentence of every hit against the question
+    # 3. return the best sentence plus its source number, e.g. "Students pay £18 … [1]"
+    # 4. if no sentence scores at least min_score, return exactly:
+    #    "I couldn't find that in the handbook."
+    ...
+
+print(answer("How much does a student membership cost?"))
+```
+
+```python tests
+_a = answer("How much does a student membership cost?")
+assert isinstance(_a, str), "return the answer as a string"
+assert "£18" in _a, f"expected the sentence with the student price (£18), got: {_a}"
+assert re.search(r"\[\d\]$", _a), "end the answer with its source number, like [1]"
+assert "10am" in answer("When does it open at weekends?"), "the weekend answer should mention 10am"
+assert "first Saturday" in answer("When is the Repair Café?"), "the Repair Café answer should mention the first Saturday"
+assert answer("What is the wifi password?") == "I couldn't find that in the handbook.", "when nothing matches, return exactly: I couldn't find that in the handbook."
+```
+
+```python solution
+def answer(question, k=3, min_score=0.1):
+    q = embed(question)
+    best_score, best_text = 0.0, None
+    for n, (score, c) in enumerate(retrieve(question, k), start=1):
+        for s in sentences(c["text"]):
+            sc = float(embed(s) @ q)
+            if sc > best_score:
+                best_score, best_text = sc, f"{s} [{n}]"
+    if best_text is None or best_score < min_score:
+        return "I couldn't find that in the handbook."
+    return best_text
+
+print(answer("How much does a student membership cost?"))
+```
+
+Now try it on some harder questions:
+
+```python run title="Where the stand-in struggles"
+for q in [
+    "Is 3D printing filament free?",
+    "Who can use the table saw?",
+    "Can I cut PVC on the laser cutter?",
+    "How much would three months of student membership cost?",
+]:
+    print(q)
+    print("  →", answer(q))
+```
+
+The first two are spot on. The PVC question gets the right passage but the wrong sentence: it never says "no". The last one quotes the standard price, when the question needs the student price times three. Retrieval did its job. The weak part is the "reading and writing" step.
+
+---
+
+<Milestone n={7} title="Plug in a real model" />
+
+That weak step is exactly what an LLM is good at. With a model provider's API, the last step becomes a single call:
+
+```python
+def answer_with_llm(question, k=3):
+    hits = retrieve(question, k)
+    prompt = build_prompt(question, hits)
+    return call_llm(prompt)   # one request to the model provider's API
+```
+
+What else changes in a real system:
+
+- **The answer** is written by the model from all the sources together. It can say "No, never cut PVC [1]" and work out "3 × £18 = £54 [1]".
+- **`embed`** calls an embedding model instead of counting words, so "kids" can match "children".
+- **The vectors** live in a vector database once there are thousands of chunks, instead of one NumPy array.
+- **What stays the same**: chunking, retrieval, the numbered prompt, and your tests. Also check that each citation points at a real source that says what the answer claims.
+
+<Quiz
+  question="Which question would improve most if `answer()` called a real LLM?"
+  options={[
+    "When is the Repair Café?",
+    "How much would three months of student membership cost?",
+    "What is the wifi password?",
+  ]}
+  answer={1}
+  feedback={[
+    "One sentence already answers it, and the stand-in finds that sentence.",
+    null,
+    "No source contains it. A well-behaved LLM should still say it can't find it, just as your stand-in does.",
+  ]}
+  explain="It needs a fact (£18 a month) combined with arithmetic (× 3). Copying one sentence can't do that, but an LLM reading the source can, or it can call a calculator tool like the agent in the last lesson."
+/>
+
+---
+
+## You built a *RAG system*
+
+From six paragraphs of text, you built the retrieval half of a modern AI assistant: it finds the right passage, builds a grounded prompt and answers with a citation, or admits it doesn't know.
+
+<Recap>
+
+- `chunk` splits documents into pieces small enough to retrieve and cite.
+- `embed` turns text into TF-IDF vectors of length 1, so a dot product is a cosine similarity.
+- `retrieve` scores every chunk at once and keeps the top k. Your tests are a small retrieval evaluation.
+- `build_prompt` numbers the sources and tells the model to stick to them.
+- `answer` stands in for the LLM. Swapping in a real model changes one function.
+
+</Recap>
+
+<Stretch>
+
+- **Synonyms.** Make `tokenize` map "kids" to "children" and see which questions improve.
+- **Chunk size.** Rebuild with `chunk(text, 1)` and `chunk(text, 4)`. Which tests still pass, and why?
+- **An agent on top.** Give your `run_agent` from the last lesson `retrieve` as its search tool and a calculator, so the three-month question gets £54.
+- **Your own library.** Replace `DOCS` with notes of your own and ask them questions.
+
+</Stretch>
+
+That's the end of the course. You started by sorting fruit with nearest neighbours. Since then you've fitted lines, walked downhill, trained networks, built attention from scratch, and now grounded a language model in real sources. The largest AI systems are built from these same ideas, at a far bigger scale.
+
+Keep experimenting in the [playground](/playground): every idea in this course fits in a notebook cell.

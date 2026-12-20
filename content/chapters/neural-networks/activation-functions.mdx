@@ -1,0 +1,169 @@
+```python setup
+import numpy as np
+import matplotlib.pyplot as plt
+
+def relu(z):
+    return np.maximum(0, z)
+```
+
+## Stack them *up*
+
+The XOR network in the last lesson had layers: inputs, a **hidden layer** of neurons, and an output neuron. Real networks stack many layers, with hundreds or thousands of neurons in each. Every neuron does the same thing: weighted sum, plus bias, then activation.
+
+So far the activation has been a step or a sigmoid. It's tempting to think of it as a detail, a way to tidy up the output. It's the opposite. Take the activation away and a network, however big, loses almost all of its power.
+
+---
+
+## No bend, one *line*
+
+Here's a tiny network with one input, one hidden neuron and one output, and no activation:
+
+- hidden: $h = 2x + 1$
+- output: $y = 3h - 4$
+
+Substitute the first into the second: $y = 3(2x + 1) - 4 = 6x - 1$. Two layers, and the result is one plain straight line. Add a third layer and you get another straight line. A weighted sum of weighted sums is still a weighted sum.
+
+Try it with bigger networks. Each has 1, 2 or 3 hidden layers of 3 neurons, with random weights.
+
+<StackedLayers />
+
+With **None** selected, every network collapses to a single line, and the readout tells you which one. Now switch to **ReLU** or **Tanh** and press **New random weights** a few times.
+
+<KeyIdea>
+Without an activation, any stack of layers equals *one layer*. The bend between layers is what lets depth add anything.
+</KeyIdea>
+
+```python run title="Two linear layers, one in disguise"
+rng = np.random.default_rng(0)
+W1, b1 = rng.normal(size=(3, 1)), rng.normal(size=3)   # layer 1: 1 input → 3 units
+W2, b2 = rng.normal(size=(1, 3)), rng.normal(size=1)   # layer 2: 3 units → 1 output
+
+x = np.linspace(-2, 2, 5).reshape(-1, 1)
+two_layers = (x @ W1.T + b1) @ W2.T + b2
+
+W, b = W2 @ W1, W2 @ b1 + b2                           # the single layer they equal
+one_layer = x @ W.T + b
+
+print("same outputs?", np.allclose(two_layers, one_layer))
+print(f"the whole network is y = {W[0, 0]:.3f}·x + {b[0]:.3f}")
+```
+
+---
+
+## Same question, *bigger* network
+
+<Quiz
+  question="A network has 10 hidden layers of 1,000 neurons each, and no activation functions anywhere. What can it represent?"
+  options={[
+    "Almost any shape, because it's so big",
+    "Only what a single layer of weights could: a linear function of the inputs",
+    "Anything a 10-layer network with ReLU can, only slower to train",
+    "Nothing at all: without activations it can't produce an output",
+  ]}
+  answer={1}
+  feedback={[
+    "Size doesn't help. Every layer is a matrix multiply, and multiplying matrices together gives another matrix.",
+    null,
+    "Without the bends, it can't represent any curve, so it's strictly weaker than the ReLU network.",
+    "It produces outputs fine. They're always a linear function of the input.",
+  ]}
+  explain="Ten matrix multiplications collapse into one: W₁₀⋯W₂W₁ is a single matrix. Ten million weights, and the network is still logistic regression in disguise."
+/>
+
+<UnderTheHood title="The algebra of collapse">
+A layer without activation computes $W\mathbf{x} + \mathbf{b}$. Two of them compute
+
+$$
+W_2(W_1\mathbf{x} + \mathbf{b}_1) + \mathbf{b}_2 = (W_2W_1)\mathbf{x} + (W_2\mathbf{b}_1 + \mathbf{b}_2)
+$$
+
+which is one layer with weights $W_2W_1$ and bias $W_2\mathbf{b}_1 + \mathbf{b}_2$. By induction, any depth collapses. The only thing depth can do without a non-linearity is restrict the rank, through a narrow layer, which makes the model *weaker*.
+</UnderTheHood>
+
+---
+
+## The activation *gallery*
+
+Any function that bends will stop the collapse, but some bends train much better than others. Here are the common ones. The dashed curve is each function's **slope**, which matters for learning: gradient descent can only move a weight if the slope it gets back is not zero.
+
+<ActivationGallery />
+
+- **Step**: the original. Its slope is zero everywhere (and undefined at 0), so it gives gradient descent nothing to work with.
+- **Sigmoid** and **tanh**: smooth S-curves. Fine at the output for probabilities. In hidden layers they flatten out for large inputs, and their slope fades towards zero.
+- **ReLU**, $\max(0, z)$: a hinge. Slope 1 when on, 0 when off. Cheap and trains fast. The default choice today.
+- **Leaky ReLU**: a ReLU that lets a little through for negative inputs, so a unit is never completely stuck.
+
+---
+
+## Why ReLU *won*
+
+Learning in a deep network means passing a signal backwards through every layer, and at each layer it gets multiplied by that layer's activation slope. You'll see exactly how in the backpropagation chapter.
+
+The sigmoid's slope is at most 0.25. Multiply ten of those together and you get at most about 0.000001. The learning signal reaching the first layers all but vanishes. ReLU's slope is exactly 1 whenever the unit is on, so the signal passes through undiminished.
+
+<Quiz
+  question="Why did ReLU largely replace the sigmoid in hidden layers?"
+  options={[
+    "ReLU outputs are always between 0 and 1, like probabilities",
+    "ReLU's slope is 1 when active, so learning signals don't shrink as they pass back through many layers",
+    "ReLU is smooth everywhere, so it's easier to differentiate",
+    "ReLU makes the network linear, which is simpler",
+  ]}
+  answer={1}
+  feedback={[
+    "ReLU outputs go from 0 to infinity. The sigmoid is the one that stays between 0 and 1.",
+    null,
+    "ReLU has a sharp corner at 0. The sigmoid is the smooth one.",
+    "ReLU is piecewise linear, but the corner is a real bend. Stack ReLU layers and you get curves, as you saw above.",
+  ]}
+  explain="This is the vanishing gradient problem. With sigmoids, each layer multiplies the learning signal by at most 0.25. With ReLU, active units multiply it by 1. Deep networks became much easier to train."
+/>
+
+<DeepDive title="Vanishing gradients, dead units and modern activations">
+For a chain of layers, the gradient reaching layer 1 contains the product $\prod_{l} f'(z_l)\,W_l$. With sigmoids, $f' \le 0.25$, so unless the weights are large the product shrinks geometrically with depth: $0.25^{10} \approx 9.5 \times 10^{-7}$. Large weights push the other way, and gradients *explode*. Glorot and Bengio (2010) showed this effect cleanly and proposed variance-preserving initialisation, which the next-but-one lesson touches on.
+
+ReLU (Nair and Hinton, 2010; Glorot et al., 2011) avoids the shrinking, but a unit whose input is negative for every example has zero gradient forever: a **dead ReLU**. Leaky ReLU and ELU keep a small slope for negatives. Transformers mostly use smooth ReLU-like functions such as **GELU**, $z\,\Phi(z)$, and **SiLU** (also called swish), $z\,\sigma(z)$, which behave like ReLU for large $|z|$ but are smooth around 0.
+</DeepDive>
+
+---
+
+## Bends add *up*
+
+A single ReLU is one hinge. Add several, each hinged at a different place, and you can trace any curve with straight pieces. The code below rebuilds $\sin(x)$ from a sum of ReLUs.
+
+```python run autorun title="A sine wave made of ReLUs"
+def relu_curve(f, n_pieces, lo=-np.pi, hi=np.pi):
+    """Sum of ReLUs that matches f at n_pieces + 1 evenly spaced points."""
+    knots = np.linspace(lo, hi, n_pieces + 1)
+    vals = f(knots)
+    slopes = np.diff(vals) / np.diff(knots)
+    hinge = np.concatenate([[slopes[0]], np.diff(slopes)])   # how much each hinge bends
+    return lambda x: vals[0] + sum(c * relu(x - t) for c, t in zip(hinge, knots[:-1]))
+
+x = np.linspace(-np.pi, np.pi, 400)
+plt.plot(x, np.sin(x), label="sin(x)", linewidth=4, alpha=0.35)
+for n in [4, 8, 16]:
+    g = relu_curve(np.sin, n)
+    plt.plot(x, g(x), label=f"{n} ReLUs")
+    print(f"{n:>2} ReLUs: worst error {np.max(np.abs(g(x) - np.sin(x))):.3f}")
+plt.legend()
+plt.title("More hinges, closer fit")
+plt.show()
+```
+
+Four hinges are rough, with a worst error of 0.21. Sixteen are within 0.02 everywhere. A hidden layer of ReLU neurons is exactly this kind of sum, except that training chooses the hinges for you.
+
+<Analogy title="Bending a wire">
+A straight wire can only ever be a straight line. Give yourself a few places where you're allowed to bend it, and you can trace any outline. More bends, finer detail. The activation function is the permission to bend.
+</Analogy>
+
+<Recap>
+
+- Without an activation, a stack of layers **collapses** into one linear layer, however deep or wide.
+- The activation adds a **bend**, and bends combine into curves.
+- **Step** has no useful slope. **Sigmoid** and **tanh** flatten out, and their small slopes shrink learning signals in deep networks.
+- **ReLU** keeps a slope of 1 when active, which made deep networks practical. It's the usual default.
+
+</Recap>
+
+Next: what a hidden layer does to your data, seen as a shape being bent and folded.

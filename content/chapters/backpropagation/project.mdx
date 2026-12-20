@@ -1,0 +1,464 @@
+## Project: A tiny *autograd* engine
+
+<Brief
+  goal="Build a Value class that records every calculation and computes its own gradients, then train a small network with it."
+  time="30 min"
+  skills={["Classes", "Closures", "Chain rule", "Topological sort", "Gradient descent"]}
+>
+
+In this chapter you did backprop by hand, one formula at a time. Now you'll make Python do it. You'll write a number type, `Value`, that remembers how it was made. Call `.backward()` on a result and every `Value` that went into it gets its gradient. This is how PyTorch's autograd works, shrunk to a few dozen lines.
+
+</Brief>
+
+The cells share memory, like a notebook. Run them in order. Each milestone adds one piece to the same `Value` class.
+
+```python setup
+import math, random
+```
+
+---
+
+<Milestone n={1} title="A number that remembers" />
+
+Here's the start of the class. A `Value` holds a number (`data`), a gradient (`grad`, 0 until backprop fills it in), the values it was made from (`_prev`), and a function `_backward` that knows how to pass gradient on to them.
+
+Addition is done for you. Read its `_backward`: add passes the gradient through unchanged, and it uses `+=` so a value used twice collects from both uses.
+
+```python run title="The Value class, with addition"
+class Value:
+    """A number that remembers how it was made, and holds its gradient."""
+
+    def __init__(self, data, _children=(), _op=""):
+        self.data = float(data)
+        self.grad = 0.0
+        self._prev = set(_children)   # the Values this one was made from
+        self._op = _op                # which operation made it, for printing
+        self._backward = lambda: None # passes gradient to _prev; leaves do nothing
+
+    def __repr__(self):
+        return f"Value(data={self.data:.4f}, grad={self.grad:.4f})"
+
+    def __add__(self, other):
+        other = other if isinstance(other, Value) else Value(other)
+        out = Value(self.data + other.data, (self, other), "+")
+        def _backward():
+            self.grad += out.grad      # local slope of + is 1 for both inputs
+            other.grad += out.grad
+        out._backward = _backward
+        return out
+
+    # conveniences, all built from + and *
+    def __radd__(self, other): return self + other      # 3 + Value
+    def __neg__(self): return self * -1
+    def __sub__(self, other): return self + (-other)
+    def __rsub__(self, other): return other + (-self)
+    def __rmul__(self, other): return self * other      # 3 * Value
+
+a, b = Value(2.0), Value(-3.0)
+c = a + b
+print(c, "made by", c._op, "from", c._prev)
+```
+
+Your turn: multiplication. Remember the pattern from the lesson: **multiply swaps**. Each input's gradient grows by `out.grad` times *the other* input's data.
+
+```python exercise title="Value.__mul__" hint="Inside _backward: self.grad += out.grad * other.data and other.grad += out.grad * self.data."
+def mul(self, other):
+    other = other if isinstance(other, Value) else Value(other)
+    out = Value(self.data * other.data, (self, other), "*")
+    def _backward():
+        # pass gradient to self and to other
+        ...
+    out._backward = _backward
+    return out
+
+Value.__mul__ = mul
+```
+
+```python tests
+_a, _b = Value(3.0), Value(-2.0)
+_c = _a * _b
+assert _c.data == -6.0, "3 × -2 should be -6"
+assert _c._prev == {_a, _b}, "the result should remember both inputs in _prev"
+_c.grad = 1.0
+_c._backward()
+assert _a.grad == -2.0 and _b.grad == 3.0, f"expected grads -2 and 3, got {_a.grad} and {_b.grad}. Multiply swaps the inputs."
+assert (Value(2.0) * 4).data == 8.0 and (4 * Value(2.0)).data == 8.0, "it should work with plain numbers on either side"
+_e = Value(5.0)
+_f = _e * _e
+_f.grad = 1.0
+_f._backward()
+assert _e.grad == 10.0, f"e × e should give e a gradient of 2e = 10, got {_e.grad}. Are you using += ?"
+```
+
+```python solution
+def mul(self, other):
+    other = other if isinstance(other, Value) else Value(other)
+    out = Value(self.data * other.data, (self, other), "*")
+    def _backward():
+        self.grad += out.grad * other.data
+        other.grad += out.grad * self.data
+    out._backward = _backward
+    return out
+
+Value.__mul__ = mul
+```
+
+---
+
+<Milestone n={2} title="Squash and power" />
+
+Two more operations and the neuron's whole formula is covered. Each one has a single input, so its `_backward` updates only `self.grad`.
+
+- `tanh`: local slope $1 - t^2$, where $t$ is the output.
+- `v ** k` for a constant number `k`: local slope $k \cdot v^{k-1}$.
+
+```python exercise title="Value.tanh and Value.__pow__" hint="tanh: self.grad += out.grad * (1 - t * t). Power: self.grad += out.grad * k * self.data ** (k - 1)."
+def tanh(self):
+    t = math.tanh(self.data)
+    out = Value(t, (self,), "tanh")
+    def _backward():
+        ...
+    out._backward = _backward
+    return out
+
+def power(self, k):
+    assert isinstance(k, (int, float)), "only constant powers, like v ** 2"
+    out = Value(self.data ** k, (self,), f"**{k}")
+    def _backward():
+        ...
+    out._backward = _backward
+    return out
+
+Value.tanh = tanh
+Value.__pow__ = power
+```
+
+```python tests
+_v = Value(0.5)
+_t = _v.tanh()
+assert abs(_t.data - math.tanh(0.5)) < 1e-12, "tanh(0.5) should be about 0.4621"
+_t.grad = 1.0
+_t._backward()
+assert abs(_v.grad - (1 - math.tanh(0.5) ** 2)) < 1e-12, f"the slope of tanh at 0.5 is about 0.7864, got {_v.grad:.4f}"
+_p = Value(3.0)
+_q = _p ** 2
+assert _q.data == 9.0, "3 ** 2 should be 9"
+_q.grad = 1.0
+_q._backward()
+assert _p.grad == 6.0, f"the slope of v² at 3 is 6, got {_p.grad}"
+_r = Value(2.0)
+_s = _r ** -1
+_s.grad = 1.0
+_s._backward()
+assert abs(_s.data - 0.5) < 1e-12 and abs(_r.grad + 0.25) < 1e-12, "for v ** -1 at 2: value 0.5, slope -0.25"
+```
+
+```python solution
+def tanh(self):
+    t = math.tanh(self.data)
+    out = Value(t, (self,), "tanh")
+    def _backward():
+        self.grad += out.grad * (1 - t * t)
+    out._backward = _backward
+    return out
+
+def power(self, k):
+    assert isinstance(k, (int, float)), "only constant powers, like v ** 2"
+    out = Value(self.data ** k, (self,), f"**{k}")
+    def _backward():
+        self.grad += out.grad * k * self.data ** (k - 1)
+    out._backward = _backward
+    return out
+
+Value.tanh = tanh
+Value.__pow__ = power
+```
+
+---
+
+<Milestone n={3} title="Backward, all at once" />
+
+Every node knows its local rule. Now one method has to call those rules in the right order: a node may only pass gradient on once it has collected gradient from *every* node that uses it.
+
+The fix is a **topological sort**. Build a list where every node comes after all of its children (its `_prev`), using a depth-first search: visit a node's children first, then append the node. The output ends up last. Walk that list in reverse and each node's gradient is complete before you use it.
+
+```python exercise title="Value.backward" hint="In build: if v is not in seen, add it, call build on each child in v._prev, then append v to topo. After build(self): set self.grad = 1.0 and call v._backward() for v in reversed(topo)."
+def backward(self):
+    # 1. list every node so each one comes after all of its children
+    topo, seen = [], set()
+    def build(v):
+        ...
+    build(self)
+    # 2. seed the output's gradient, then call each _backward from the output down
+    ...
+
+Value.backward = backward
+```
+
+```python tests
+_x, _w, _b, _y = Value(2.0), Value(0.5), Value(-0.5), Value(1.0)
+_L = ((_w * _x + _b).tanh() - _y) ** 2
+_L.backward()
+assert abs(_L.data - 0.289318) < 1e-6, "the forward pass should give L ≈ 0.2893"
+assert abs(_w.grad + 1.692067) < 1e-6, f"dL/dw should be about -1.692, got {_w.grad:.4f}"
+assert abs(_b.grad + 0.846033) < 1e-6, f"dL/db should be about -0.846, got {_b.grad:.4f}"
+assert abs(_x.grad + 0.423017) < 1e-6, f"dL/dx should be about -0.423, got {_x.grad:.4f}"
+_a = Value(2.0)
+_m = _a * 3
+_d = _m * (_a + _m)
+_d.backward()
+assert _a.grad == 48.0, f"d = 3a·(a + 3a) = 12a², so the slope at a = 2 is 48; got {_a.grad}. Check the order you call _backward in."
+```
+
+```python solution
+def backward(self):
+    topo, seen = [], set()
+    def build(v):
+        if v not in seen:
+            seen.add(v)
+            for child in v._prev:
+                build(child)
+            topo.append(v)
+    build(self)
+    self.grad = 1.0
+    for v in reversed(topo):
+        v._backward()
+
+Value.backward = backward
+```
+
+That second test is the one that catches order bugs: `_a` reaches the output along three routes. Now the neuron from the lessons:
+
+```python run title="The lesson's neuron, automatically"
+x, w, b, y = Value(2.0), Value(0.5), Value(-0.5), Value(1.0)
+L = ((w * x + b).tanh() - y) ** 2
+L.backward()
+print("L    ", L)
+print("w    ", w)
+print("b    ", b)
+print("x    ", x)
+```
+
+The same −1.692 and −0.846 you got by hand, with no formulas written down.
+
+---
+
+<Milestone n={4} title="Trust, but check" />
+
+A gradient bug doesn't crash anything. The network trains a bit worse, and you never find out why. So every autograd library is tested against nudging. Write that test.
+
+```python exercise title="gradient_check(build, xs)" hint="Autograd: vals = [Value(v) for v in xs]; build(vals).backward(); keep [v.grad for v in vals]. Nudging, for each i: copy xs, add h to item i, run build on fresh Values and read .data; do the same with -h; slope = (up - down) / (2 * h)."
+def gradient_check(build, xs, h=1e-6):
+    # build: a function taking a list of Values and returning one Value
+    # xs: a list of plain numbers to check the gradients at
+    # 1. autograd gradients: wrap xs in Values, build, call backward(), read .grad
+    # 2. nudged slopes: central difference on build's .data, one input at a time
+    # return the largest absolute difference between the two
+    ...
+```
+
+```python tests
+_neuron = lambda v: ((v[1] * v[0] + v[2]).tanh() - v[3]) ** 2
+_d = gradient_check(_neuron, [2.0, 0.5, -0.5, 1.0])
+assert isinstance(_d, float), "return one float: the largest difference"
+assert _d < 1e-6, f"the neuron's gradients should match nudging, but differ by {_d}"
+_messy = lambda v: (v[0] * v[1] + v[0] ** 3).tanh() * (v[1] - v[2]) + v[0] * v[0]
+assert gradient_check(_messy, [0.3, -1.2, 0.7]) < 1e-6, "gradients of a messier expression should match too"
+def _broken_square(v):
+    out = Value(v.data ** 2, (v,), "sq")
+    def _bw():
+        v.grad += out.grad * v.data   # wrong on purpose: should be 2 * v.data
+    out._backward = _bw
+    return out
+assert gradient_check(lambda v: _broken_square(v[0]), [3.0]) > 1, "a deliberately wrong gradient should give a big difference"
+```
+
+```python solution
+def gradient_check(build, xs, h=1e-6):
+    vals = [Value(v) for v in xs]
+    build(vals).backward()
+    auto = [v.grad for v in vals]
+    worst = 0.0
+    for i in range(len(xs)):
+        up = list(xs)
+        up[i] += h
+        down = list(xs)
+        down[i] -= h
+        slow = (build([Value(v) for v in up]).data - build([Value(v) for v in down]).data) / (2 * h)
+        worst = max(worst, abs(slow - auto[i]))
+    return float(worst)
+```
+
+```python run title="Check a random pile of expressions"
+rng = random.Random(4)
+f = lambda v: ((v[0] * v[1] - v[2]) ** 2 + v[1].tanh() * 3) * v[0]
+for trial in range(5):
+    xs = [rng.uniform(-2, 2) for _ in range(3)]
+    print(f"inputs {[round(t, 2) for t in xs]}   worst difference {gradient_check(f, xs):.1e}")
+```
+
+Tiny differences like these come from rounding in the nudging, not from your engine.
+
+---
+
+<Milestone n={5} title="A network made of Values" />
+
+Neurons, layers and a whole network are a few lines each once `Value` does the calculus. Run this cell: it's the kind of network you trained in chapter 5, written with your `Value`.
+
+```python run title="Neuron, Layer, MLP"
+class Neuron:
+    def __init__(self, n_in, rng):
+        self.w = [Value(rng.uniform(-1, 1)) for _ in range(n_in)]
+        self.b = Value(0.0)
+
+    def __call__(self, xs):
+        z = sum((wi * xi for wi, xi in zip(self.w, xs)), self.b)
+        return z.tanh()
+
+    def parameters(self):
+        return self.w + [self.b]
+
+class Layer:
+    def __init__(self, n_in, n_out, rng):
+        self.neurons = [Neuron(n_in, rng) for _ in range(n_out)]
+
+    def __call__(self, xs):
+        out = [n(xs) for n in self.neurons]
+        return out[0] if len(out) == 1 else out
+
+    def parameters(self):
+        return [p for n in self.neurons for p in n.parameters()]
+
+class MLP:
+    def __init__(self, n_in, sizes, seed=0):
+        rng = random.Random(seed)
+        dims = [n_in] + sizes
+        self.layers = [Layer(dims[i], dims[i + 1], rng) for i in range(len(sizes))]
+
+    def __call__(self, xs):
+        for layer in self.layers:
+            xs = layer(xs)
+        return xs
+
+    def parameters(self):
+        return [p for layer in self.layers for p in layer.parameters()]
+
+model = MLP(2, [4, 1], seed=1)
+print(len(model.parameters()), "parameters")
+print("prediction for [1, -1]:", model([1.0, -1.0]))
+```
+
+Now write one step of training. It's the loop from chapter 3, with autograd doing the slopes:
+
+1. Predict every example and add up the squared errors into one `loss`.
+2. Set every parameter's `grad` back to 0. (Remember `+=`: old gradients would pile up.)
+3. Call `loss.backward()`.
+4. Move every parameter a little against its gradient.
+
+```python exercise title="train_step(model, xs, ys, lr)" hint="preds = [model(x) for x in xs]; loss = sum((p - y) ** 2 for p, y in zip(preds, ys)); then for p in model.parameters(): p.grad = 0.0; loss.backward(); for p in model.parameters(): p.data -= lr * p.grad; return loss.data"
+def train_step(model, xs, ys, lr=0.05):
+    # 1. forward: predictions and the summed squared error
+    # 2. zero every parameter's grad
+    # 3. backward
+    # 4. update every parameter's data
+    # return the loss as a plain number
+    ...
+```
+
+```python tests
+def _ref_step(m, xs, ys, lr):
+    loss = sum((m(x) - y) ** 2 for x, y in zip(xs, ys))
+    for p in m.parameters():
+        p.grad = 0.0
+    loss.backward()
+    for p in m.parameters():
+        p.data -= lr * p.grad
+    return loss.data
+_X = [[-1.0, -1.0], [-1.0, 1.0], [1.0, -1.0], [1.0, 1.0]]
+_Y = [-1.0, 1.0, 1.0, -1.0]
+_m1, _m2 = MLP(2, [4, 1], seed=3), MLP(2, [4, 1], seed=3)
+_l1 = [train_step(_m1, _X, _Y, 0.05) for _ in range(3)]
+_l2 = [_ref_step(_m2, _X, _Y, 0.05) for _ in range(3)]
+assert isinstance(_l1[0], float), "return loss.data, a plain float"
+assert abs(_l1[0] - _l2[0]) < 1e-9, "the first loss is off: sum the squared errors over all examples"
+assert all(abs(a - b) < 1e-9 for a, b in zip(_l1, _l2)), "losses drift from the expected ones after the first step. Did you reset every p.grad to 0 before backward()?"
+assert _l1[2] < _l1[0], "the loss should go down"
+```
+
+```python solution
+def train_step(model, xs, ys, lr=0.05):
+    preds = [model(x) for x in xs]
+    loss = sum((p - y) ** 2 for p, y in zip(preds, ys))
+    for p in model.parameters():
+        p.grad = 0.0
+    loss.backward()
+    for p in model.parameters():
+        p.data -= lr * p.grad
+    return loss.data
+```
+
+---
+
+<Milestone n={6} title="Teach it XOR" />
+
+XOR is the classic problem one neuron can't solve: the output is +1 when the two inputs disagree and −1 when they agree. No single straight line separates those. A hidden layer of 4 neurons can.
+
+```python run title="Train on XOR"
+import matplotlib.pyplot as plt
+
+X = [[-1.0, -1.0], [-1.0, 1.0], [1.0, -1.0], [1.0, 1.0]]
+Y = [-1.0, 1.0, 1.0, -1.0]
+
+model = MLP(2, [4, 1], seed=1)
+history = []
+for step in range(150):
+    history.append(train_step(model, X, Y, lr=0.05))
+    if step % 30 == 0 or step == 149:
+        print(f"step {step:3d}   loss {history[-1]:.4f}")
+
+print()
+for x, y in zip(X, Y):
+    print(f"input {x}   target {y:+.0f}   prediction {model(x).data:+.2f}")
+
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9, 3.6))
+ax1.plot(history, color="C1")
+ax1.set_title("loss")
+ax1.set_xlabel("step")
+n = 31
+grid = [[model([-1.5 + 3 * j / (n - 1), 1.5 - 3 * i / (n - 1)]).data for j in range(n)] for i in range(n)]
+ax2.imshow(grid, extent=(-1.5, 1.5, -1.5, 1.5), cmap="RdBu", vmin=-1, vmax=1)
+ax2.scatter([x[0] for x in X], [x[1] for x in X], c=Y, cmap="RdBu", vmin=-1, vmax=1, s=120, edgecolors="0.2")
+ax2.set_title("what the network predicts")
+ax2.grid(False)
+plt.tight_layout()
+plt.show()
+```
+
+Every gradient in that training run came from your `backward()`. The loss falls from about 4 to about 0.03, and all four predictions land close to their targets.
+
+---
+
+## You built *autograd*
+
+You wrote a working automatic differentiation engine and trained a neural network with it. Real libraries add speed (whole arrays instead of single numbers, GPUs) and many more operations, but the core is what you just wrote.
+
+<Recap>
+
+- `Value` records every operation, so the computational graph builds itself as you compute.
+- Each operation's `_backward` applies one local rule: add copies, multiply swaps, tanh scales by $1 - t^2$, powers use $k v^{k-1}$.
+- `backward()` orders the graph with a topological sort and calls the rules from the output down.
+- `+=` makes values that are used many times collect every contribution.
+- A gradient check against nudging catches bugs that would otherwise go unnoticed.
+
+</Recap>
+
+<Stretch>
+
+- **More operations.** Add `exp`, `log` and `relu`. Each needs one line of forward maths and one line in `_backward`. Check each with `gradient_check`.
+- **Division.** Make `a / b` work using only what you have: `a * b ** -1`. Define `__truediv__` and `__rtruediv__`.
+- **Unlucky starts.** Train on XOR with `seed=5`. The loss gets stuck near 4. Look at the predictions and work out what the network settled for. Then try a hidden layer of 8.
+- **Print the graph.** Write a function that walks `_prev` from the loss and prints every node with its `_op`, `data` and `grad`.
+
+</Stretch>
+
+Next chapter: images, and the networks built to see them.

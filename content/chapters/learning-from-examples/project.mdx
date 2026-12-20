@@ -1,0 +1,250 @@
+## Project: The *fruit sorter*
+
+<Brief
+  goal="Build a k-nearest-neighbours classifier from scratch, then measure it honestly."
+  time="20 min"
+  skills={["Python lists", "Distance", "Majority vote", "Train/test split", "Feature scaling"]}
+>
+
+A fruit stall gets a delivery of unlabelled apples and lemons. You have 90 fruits that are already labelled. Write a program that labels the rest, using only what you learned in this chapter. No libraries.
+
+</Brief>
+
+The code cells in this project share memory, like a notebook. Run them in order. Your code is saved on this device, so you can leave and come back.
+
+```python setup
+import random, math
+
+_rng = random.Random(7)
+
+def _fruit(kind):
+    if kind == "apple":
+        return (round(_rng.gauss(172, 24)), round(min(10, max(0, _rng.gauss(6.6, 1.3))), 1), "apple")
+    return (round(_rng.gauss(122, 22)), round(min(10, max(0, _rng.gauss(3.6, 1.3))), 1), "lemon")
+
+_all = [_fruit("apple" if i % 2 == 0 else "lemon") for i in range(120)]
+train = _all[:90]
+test = _all[90:]
+```
+
+---
+
+<Milestone n={1} title="Meet the data" />
+
+Each fruit is a tuple: `(weight in grams, sweetness out of 10, label)`. The `train` list has 90 fruits we're allowed to learn from. The `test` list has 30 we'll hide from the model and use only to grade it.
+
+```python run title="Peek at the basket"
+print(len(train), "training fruits,", len(test), "test fruits")
+print()
+for fruit in train[:5]:
+    print(fruit)
+```
+
+Run it. Notice how the two numbers live on very different scales: weight is in the hundreds, sweetness is under 10. Remember that. It comes back in milestone 5.
+
+---
+
+<Milestone n={2} title="Measure distance" />
+
+To find the nearest neighbours we need to know how far apart two fruits are. Use straight-line distance on the first two values of each tuple:
+
+$$
+d = \sqrt{(w_1 - w_2)^2 + (s_1 - s_2)^2}
+$$
+
+```python exercise title="distance(a, b)" hint="a[0] is the weight, a[1] the sweetness. math.sqrt is already imported."
+def distance(a, b):
+    # a and b are fruits like (166, 7.3, "apple")
+    # return the straight-line distance using weight and sweetness
+    ...
+```
+
+```python tests
+assert distance((0, 0, "x"), (3, 4, "y")) == 5, "distance((0,0), (3,4)) should be 5"
+assert distance((150, 2.0, "x"), (150, 2.0, "y")) == 0, "a fruit is 0 away from itself"
+assert abs(distance((100, 1.0, "a"), (110, 2.0, "b")) - math.sqrt(101)) < 1e-9, "check you square both differences"
+```
+
+```python solution
+def distance(a, b):
+    return math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2)
+```
+
+---
+
+<Milestone n={3} title="Find the neighbours" />
+
+Now find the `k` training fruits closest to a given fruit. Python's `sorted` takes a `key` function, which is perfect here.
+
+```python exercise title="k_nearest(point, data, k)" hint="sorted(data, key=lambda row: distance(point, row)) sorts by distance. Then slice the first k."
+def k_nearest(point, data, k):
+    # return the k rows of `data` closest to `point`, closest first
+    ...
+```
+
+```python tests
+_pts = [(100, 1.0, "a"), (200, 9.0, "b"), (105, 1.5, "c"), (300, 5.0, "d")]
+assert k_nearest((101, 1.0, "?"), _pts, 1) == [(100, 1.0, "a")], "with k=1 you should get the single closest row"
+assert [r[2] for r in k_nearest((101, 1.0, "?"), _pts, 3)] == ["a", "c", "b"], "rows should be sorted closest first"
+assert len(k_nearest((0, 0, "?"), train, 7)) == 7, "you should return exactly k rows"
+```
+
+```python solution
+def k_nearest(point, data, k):
+    return sorted(data, key=lambda row: distance(point, row))[:k]
+```
+
+---
+
+<Milestone n={4} title="Let the neighbours vote" />
+
+Your classifier: find the `k` nearest training fruits and return whichever label appears most.
+
+```python exercise title="predict(point, data, k)" hint="Make a list of the neighbours' labels, then return the one with the highest .count(). max(labels, key=labels.count) does it in one line."
+def predict(point, data, k=5):
+    # return "apple" or "lemon"
+    ...
+```
+
+```python tests
+assert predict((170, 7.0, "?"), train, 5) == "apple", "a heavy, sweet fruit should be an apple"
+assert predict((115, 3.0, "?"), train, 5) == "lemon", "a light, sour fruit should be a lemon"
+assert predict(train[0], train, 1) == train[0][2], "with k=1, a training fruit's nearest neighbour is itself"
+```
+
+```python solution
+def predict(point, data, k=5):
+    labels = [row[2] for row in k_nearest(point, data, k)]
+    return max(labels, key=labels.count)
+```
+
+Try it on a fruit of your own:
+
+```python run title="Classify a mystery fruit"
+mystery = (140, 6.0, "?")
+for k in [1, 3, 7, 15]:
+    print(f"k={k:>2} →", predict(mystery, train, k))
+```
+
+---
+
+<Milestone n={5} title="Grade it honestly" />
+
+Accuracy is the share of test fruits the model labels correctly. Only use `train` to make predictions. The test fruits are the exam, not the study notes.
+
+```python exercise title="accuracy(test_data, train_data, k)"
+def accuracy(test_data, train_data, k=5):
+    # fraction (0 to 1) of test_data that predict() gets right
+    ...
+```
+
+```python tests
+_a = accuracy(test, train, 5)
+assert isinstance(_a, float), "return a float between 0 and 1"
+assert 0.8 <= _a <= 0.95, f"expected around 0.87 with k=5, got {_a:.2f}. Are you predicting with train_data?"
+assert accuracy(train[:10], train, 1) == 1.0, "k=1 on training fruits should be perfect (they're their own neighbours)"
+```
+
+```python solution
+def accuracy(test_data, train_data, k=5):
+    correct = sum(predict(row, train_data, k) == row[2] for row in test_data)
+    return correct / len(test_data)
+```
+
+```python run title="Try a few values of k"
+for k in [1, 3, 5, 9, 15, 31]:
+    print(f"k={k:>2}  test accuracy: {accuracy(test, train, k):.0%}")
+```
+
+Around 87%. Not bad. But there's a hidden flaw.
+
+---
+
+<Milestone n={6} title="Fix the scale problem" />
+
+Look at these two pairs of fruits:
+
+```python run title="Which pair is more different?"
+sour  = (150, 1.0, "?")
+sweet = (150, 9.0, "?")
+light = (150, 5.0, "?")
+heavy = (160, 5.0, "?")
+print("sour vs very sweet:", distance(sour, sweet))
+print("150 g vs 160 g:    ", distance(light, heavy))
+```
+
+A 10-gram difference counts for more than going from sour to very sweet. Because weight is measured in bigger numbers, it drowns out sweetness. The model is mostly sorting by weight.
+
+The fix is to **rescale** each feature to the range 0–1, using the smallest and largest values in the training set:
+
+$$
+x_{\text{scaled}} = \frac{x - \min}{\max - \min}
+$$
+
+```python exercise title="scale(row)" hint="Compute W_MIN, W_MAX, S_MIN, S_MAX from train once (outside the function), then rescale row[0] and row[1]. Keep row[2] as it is."
+W_MIN = min(r[0] for r in train)
+W_MAX = max(r[0] for r in train)
+S_MIN = min(r[1] for r in train)
+S_MAX = max(r[1] for r in train)
+
+def scale(row):
+    # return (scaled weight, scaled sweetness, label)
+    ...
+
+train_s = [scale(r) for r in train]
+test_s = [scale(r) for r in test]
+print(f"before scaling: {accuracy(test, train, 5):.0%}")
+print(f"after scaling:  {accuracy(test_s, train_s, 5):.0%}")
+```
+
+```python tests
+assert all(0 <= r[0] <= 1 and 0 <= r[1] <= 1 for r in train_s), "scaled training features should all be between 0 and 1"
+assert train_s[0][2] == train[0][2], "keep the label unchanged"
+assert accuracy(test_s, train_s, 5) > accuracy(test, train, 5), "scaled accuracy should beat unscaled"
+```
+
+```python solution
+W_MIN = min(r[0] for r in train)
+W_MAX = max(r[0] for r in train)
+S_MIN = min(r[1] for r in train)
+S_MAX = max(r[1] for r in train)
+
+def scale(row):
+    return ((row[0] - W_MIN) / (W_MAX - W_MIN), (row[1] - S_MIN) / (S_MAX - S_MIN), row[2])
+
+train_s = [scale(r) for r in train]
+test_s = [scale(r) for r in test]
+print(f"before scaling: {accuracy(test, train, 5):.0%}")
+print(f"after scaling:  {accuracy(test_s, train_s, 5):.0%}")
+```
+
+From about 87% to about 97%, without changing the algorithm at all. Just by making the features fair to each other.
+
+<KeyIdea>
+How you represent the data often matters as much as which algorithm you use.
+</KeyIdea>
+
+---
+
+## You built a *classifier*
+
+From an empty file, you wrote a working machine learning model, measured it the honest way, and improved it by fixing how the data is represented.
+
+<Recap>
+
+- `distance` turns "similar" into a number.
+- `k_nearest` + `predict` is the whole k-NN algorithm.
+- `accuracy` on **test** data tells you how it will do in the real world.
+- Scaling features stopped one feature from shouting over the others.
+
+</Recap>
+
+<Stretch>
+
+- **A third fruit.** Add oranges (around 140 g, sweetness 6) to both lists and check `predict` still works with three labels.
+- **Weighted votes.** Let closer neighbours count more, e.g. a vote worth `1 / (distance + 0.001)`.
+- **Your own feature.** Give every fruit a made-up "roundness" value and use three numbers in `distance`. Does it help or hurt?
+
+</Stretch>
+
+Next chapter: instead of memorising every example like k-NN does, we'll build models that boil data down to a handful of numbers.

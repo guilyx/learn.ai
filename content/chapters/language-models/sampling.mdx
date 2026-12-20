@@ -1,0 +1,222 @@
+## Probabilities aren't *words*
+
+A language model hands you a probability for every possible next token. To write anything, you still have to turn that into one actual choice. This step is called **decoding**, and how you do it changes the text a lot.
+
+The two basic options:
+
+- **Greedy**: always take the most likely token.
+- **Sampling**: roll a weighted die. A token with 46% probability gets picked about 46% of the time.
+
+Here's the counting model from the last lesson, decoding both ways:
+
+<GreedyVsSampled />
+
+Press "Sample again" a few times. The sampled side changes every time. The greedy side never does, and it quickly gets stuck saying "the cat sat on the cat sat on the…".
+
+```python setup
+import numpy as np
+from collections import Counter
+
+CUP_TOKENS = ["tea", "coffee", "hot", "water", "cocoa", "soup", "milk", "warm", "sugar", "something", "kindness", "gravel"]
+CUP_LOGITS = np.log([0.46, 0.31, 0.07, 0.045, 0.035, 0.02, 0.015, 0.012, 0.008, 0.006, 0.004, 0.0006])
+
+CORPUS = """
+the cat sat on the mat . the dog sat on the rug . the cat sat on the sofa .
+the dog slept on the rug . the cat slept on the bed . the bird sat on the branch .
+the cat chased the mouse . the dog chased the cat . the cat chased the bird .
+the dog chased the ball . the cat drank the milk . the dog drank the water .
+the bird drank the water . the cat ate the fish . the dog ate the bone .
+the mouse ate the cheese . the bird ate the seeds . the dog found the bone .
+the cat found the mouse . the cat is soft . the dog is happy . the bird is small .
+the mouse is small . the cat is asleep . the dog is asleep . the sun is warm .
+the cat likes the sun . the dog likes the ball . the bird likes the tree .
+the bird sang in the tree . the bird sat in the tree . the mouse hid in the box .
+the cat hid in the box . the cat sat in the box . the dog ran in the park .
+the dog ran to the park . the cat ran to the door . the mouse ran to the hole .
+"""
+tokens = CORPUS.split()
+follows = {}
+for a, b in zip(tokens, tokens[1:]):
+    follows.setdefault(a, Counter())[b] += 1
+```
+
+---
+
+## Why greedy gets *stuck*
+
+Greedy decoding makes the locally best choice every time. After "the", the top word is "cat". After "cat", it's "sat". Then "on". Then "the" again, and we're back where we started.
+
+```python run title="Greedy decoding with the bigram model"
+def greedy(word, steps=14):
+    out = [word]
+    for _ in range(steps):
+        next_word, count = follows[out[-1]].most_common(1)[0]
+        out.append(next_word)
+    return " ".join(out)
+
+print(greedy("the"))
+print(greedy("bird"))
+```
+
+Big models are far less silly, but they show the same tendency. Always picking the most likely token tends to produce bland text that repeats itself. Human writing isn't like that: we often pick words that aren't the single most predictable one.
+
+<DeepDive title="Most likely token ≠ most likely text">
+Picking the best token at each step doesn't even give you the most likely *sequence*: a slightly worse word now can lead to a much better sentence later. **Beam search** keeps the $b$ best partial sequences at each step instead of one. It works well when there's roughly one right answer, as in translation.
+
+For open-ended writing, though, Holtzman et al. (2019, "The Curious Case of Neural Text Degeneration") showed that text chosen to maximise probability is repetitive and dull, and that human text is regularly *less* probable under a model than what beam search produces. That's why chat models sample.
+</DeepDive>
+
+---
+
+## Turning up the *temperature*
+
+Before rolling the die, you can reshape the probabilities with a setting called **temperature**, written T.
+
+- **T below 1** sharpens the distribution. Likely tokens get likelier. At T = 0 it becomes greedy.
+- **T = 1** leaves the model's probabilities as they are.
+- **T above 1** flattens it, giving unlikely tokens more of a chance.
+
+The bars below are made-up but realistic. Slide the temperature and watch the shape change.
+
+<SamplingLab show="temperature" />
+
+At T = 0.5, "tea" rises from 47% to 67%. At T = 1.5 it drops to 34%, and long shots like "kindness" gain ground. Set T = 2 and sample 20 times: "kindness" and even "gravel" start turning up.
+
+<UnderTheHood title="Temperature is one division">
+The model outputs logits $z_i$. Normally, probabilities are the softmax of the logits. With temperature, you divide the logits by $T$ first:
+
+$$
+p_i = \frac{e^{z_i / T}}{\sum_j e^{z_j / T}}
+$$
+
+Dividing by a small $T$ stretches the gaps between logits, so the biggest one dominates. Dividing by a large $T$ squeezes them together, so the distribution approaches uniform. The order of the tokens never changes. The name comes from physics, where the same formula (the Boltzmann distribution) describes how particles spread across energy levels at a given temperature.
+</UnderTheHood>
+
+---
+
+## Temperature in *code*
+
+Write the softmax with a temperature. `CUP_LOGITS` holds the logits for the "cup of" example, in the same order as `CUP_TOKENS`.
+
+```python exercise title="softmax_t(logits, T)" hint="z = np.asarray(logits) / T, subtract z.max() so np.exp can't overflow, then divide np.exp(z) by its sum."
+def softmax_t(logits, T=1.0):
+    # 1. divide the logits by T
+    # 2. softmax: exponentiate, then divide by the total
+    ...
+
+print(np.round(softmax_t(CUP_LOGITS, 0.5)[:3], 3))
+```
+
+```python tests
+_p1 = softmax_t(CUP_LOGITS, 1.0)
+assert _p1 is not None, "return the array of probabilities"
+assert abs(_p1.sum() - 1) < 1e-9, "the probabilities should add up to 1"
+assert np.allclose(_p1, np.exp(CUP_LOGITS) / np.exp(CUP_LOGITS).sum()), "at T = 1 you should get the plain softmax"
+assert softmax_t(CUP_LOGITS, 0.5)[0] > _p1[0], "a low temperature should make 'tea' (the top token) more likely"
+assert softmax_t(CUP_LOGITS, 2.0).max() < _p1.max(), "a high temperature should flatten the distribution"
+assert np.argmax(softmax_t(CUP_LOGITS, 3.0)) == 0, "temperature should never change which token is on top"
+assert np.all(np.isfinite(softmax_t([1000.0, 1001.0], 1.0))), "huge logits overflow np.exp: subtract the largest logit first"
+```
+
+```python solution
+def softmax_t(logits, T=1.0):
+    z = np.asarray(logits, dtype=float) / T
+    z = z - z.max()
+    e = np.exp(z)
+    return e / e.sum()
+
+print(np.round(softmax_t(CUP_LOGITS, 0.5)[:3], 3))
+```
+
+Now roll the die 1,000 times at three temperatures:
+
+```python run title="1,000 samples at each temperature"
+rng = np.random.default_rng(0)
+for T in [0.2, 1.0, 2.0]:
+    draws = rng.choice(len(CUP_TOKENS), size=1000, p=softmax_t(CUP_LOGITS, T))
+    counts = Counter(CUP_TOKENS[i] for i in draws)
+    print(f"T = {T}: {len(counts):>2} different words.", ", ".join(f"{w} {c}" for w, c in counts.most_common(4)))
+```
+
+At T = 0.2 only tea and coffee ever come up. At T = 2 all twelve words appear, gravel included.
+
+---
+
+## Cutting off the *tail*
+
+High temperatures make text more varied, but they also let junk through. A real vocabulary has tens of thousands of tokens, and together the unlikely ones add up to a real chance of something absurd. Two common fixes cut the tail off before sampling:
+
+- **Top-k**: keep only the k most likely tokens.
+- **Top-p**, also called **nucleus sampling**: keep the most likely tokens until their probabilities add up to at least p.
+
+Both renormalise what's left so it sums to 1 again. Try them on all three prompts:
+
+<SamplingLab initialPrompt={0} />
+
+<Quiz
+  question="Set top-p to 0.9 and leave the other sliders alone. Which prompt keeps the most words in play?"
+  options={[
+    "The capital of France is",
+    "I'd like a cup of",
+    "My favourite colour is",
+    "All three keep the same number",
+  ]}
+  answer={2}
+  feedback={[
+    "“Paris” alone carries 80% of the probability, so only 4 words are needed to reach 0.9.",
+    "Tea and coffee carry most of the probability, so 5 words reach 0.9.",
+    null,
+    "That's how top-k behaves: a fixed count. Top-p adapts to the shape of the distribution.",
+  ]}
+  explain="The colour distribution is flat, so it takes 8 words to reach 90%. Top-p keeps few options when the model is sure and many when it isn't. Top-k keeps the same number either way: too many for “Paris”, too few for colours."
+/>
+
+---
+
+## Choosing your *settings*
+
+There's no single best setting. It depends on whether variety helps or hurts.
+
+<Quiz
+  question="You use an LLM to pull the invoice number and total out of scanned invoices. Which setting fits best?"
+  options={[
+    "Temperature 0 (or close to it)",
+    "Temperature 1.5, top-p off",
+    "Temperature 1, top-k = 1000",
+  ]}
+  answer={0}
+  feedback={[
+    null,
+    "High temperature adds randomness. For extraction there's one right answer, and randomness can only move you away from it.",
+    "Keeping 1,000 candidates lets plenty of wrong tokens through. You want the model's single best guess.",
+  ]}
+  explain="Tasks with one right answer (extraction, classification, most code) want low temperature. Writing, brainstorming and dialogue benefit from some randomness, usually with top-p trimming the tail."
+/>
+
+<Callout kind="note" title="Same question, different answers">
+With sampling on, asking the same question twice gives different replies. That's by design. Even at temperature 0, a hosted model can occasionally differ between runs: tiny numerical differences in how the hardware groups calculations can flip a near-tie between two tokens.
+</Callout>
+
+<DeepDive title="More ways to decode">
+- **Min-p** keeps tokens whose probability is at least some fraction of the top token's. Like top-p, it adapts to the shape of the distribution.
+- **Repetition and frequency penalties** lower the logits of tokens that have already appeared, to fight loops.
+- **Constrained decoding** masks out every token that would break a required format, such as valid JSON.
+- Libraries usually apply temperature first, then top-k, then top-p, as the lab above does.
+
+None of these change what the model knows. They only change how its probabilities become words.
+</DeepDive>
+
+---
+
+## The *dice*, in short
+
+<Recap>
+
+- The model gives probabilities. **Decoding** turns them into actual tokens.
+- **Greedy** always takes the top token. It's predictable but tends to repeat itself.
+- **Sampling** rolls a weighted die. **Temperature** sharpens (T below 1) or flattens (T above 1) the odds first.
+- **Top-k** and **top-p** cut off the unlikely tail. Top-p adapts to how sure the model is.
+
+</Recap>
+
+Next: where those probabilities come from in a real LLM, and how a pile of text becomes an assistant.

@@ -1,0 +1,207 @@
+```python setup
+import math
+
+def forward(x, w, b, y):
+    p = w * x
+    z = p + b
+    a = math.tanh(z)
+    e = a - y
+    L = e ** 2
+    return {"p": p, "z": z, "a": a, "e": e, "L": L}
+```
+
+## A slope is a *multiplier*
+
+In chapter 3 you met the slope as "how steep the hill is". Here's another way to read the same number, and it's the one this whole chapter runs on:
+
+> For a small nudge, **change out ≈ slope × change in**.
+
+A slope of 3 means a nudge of 0.01 in becomes a change of about 0.03 out. A slope of −0.5 means the output moves half as much, the other way.
+
+Why only "about", and only for small nudges? Because curves bend. Zoom in far enough on any smooth curve and it looks like a straight line. The slope is the steepness of that line.
+
+<SlopeZoom />
+
+Start at ×1. The nudge Δz is big, and the change Δa it causes falls well short of the dashed line: rise ÷ run is 0.43, about half the true slope of 0.786. Now zoom in. By ×20 the curve and the dashed line are hard to tell apart, and rise ÷ run is 0.767. Then switch to ReLU and set the point to 0 to see the one place where this breaks.
+
+---
+
+## Every step has a *local* slope
+
+Back to the neuron. Its five steps each have a slope of their own: how much that step's output moves when its input moves. These are **local slopes**, because each one only looks at a single step.
+
+At our starting point ($x = 2$, $w = 0.5$, $b = -0.5$, $y = 1$) they are:
+
+| Step | Local slope | Formula | Value here |
+| --- | --- | --- | --- |
+| $p = w \cdot x$ | of $p$ for $w$ | $x$ | 2 |
+| $z = p + b$ | of $z$ for $p$ | $1$ | 1 |
+| $a = \tanh z$ | of $a$ for $z$ | $1 - a^2$ | 0.786 |
+| $e = a - y$ | of $e$ for $a$ | $1$ | 1 |
+| $L = e^2$ | of $L$ for $e$ | $2e$ | −1.076 |
+
+<Predict
+  question="At z = 0.5, tanh's local slope is 0.786. If z goes up by 0.01, about how much does a go up?"
+  min={0}
+  max={0.02}
+  step={0.0005}
+  answer={0.0079}
+  explain="0.786 × 0.01 ≈ 0.0079. Measuring it for real gives tanh(0.51) − tanh(0.5) = 0.0078. Close, because the nudge is small."
+/>
+
+<UnderTheHood title="Why local slopes are cheap">
+Every local slope in the table uses only numbers the forward pass has already computed. tanh's slope, $1 - a^2$, needs only $a$. The square's slope, $2e$, needs only $e$. The multiply's slope for $w$ is the other input, $x$.
+
+That's why libraries keep every in-between value from the forward pass in memory until the slopes are done. It's also why training uses far more memory than running a trained model: inference can throw each value away as soon as the next step has used it.
+</UnderTheHood>
+
+---
+
+## Chain them *together*
+
+Nudge $w$. That nudges $p$, which nudges $z$, which nudges $a$, then $e$, then $L$. At every step the nudge gets multiplied by that step's local slope.
+
+<NudgeChain />
+
+Press **Nudge w** and follow the bars. Then compare the two numbers at the top as you shrink the nudge. With a nudge of 0.1, multiplying the slopes predicts a change in loss of −0.169, but re-running the maths gives −0.133. At 0.01 the gap is about 2%. At 0.001 they agree to three figures.
+
+So for small nudges, the slope of the loss for $w$ is the product of the local slopes along the way:
+
+$$
+\frac{\partial L}{\partial w}
+= \underbrace{\frac{\partial L}{\partial e}}_{2e}
+\cdot \underbrace{\frac{\partial e}{\partial a}}_{1}
+\cdot \underbrace{\frac{\partial a}{\partial z}}_{1-a^2}
+\cdot \underbrace{\frac{\partial z}{\partial p}}_{1}
+\cdot \underbrace{\frac{\partial p}{\partial w}}_{x}
+= (-1.076)(1)(0.786)(1)(2) = -1.692
+$$
+
+Read $\frac{\partial L}{\partial w}$ as "the slope of $L$ for $w$", or "how much $L$ moves per unit nudge of $w$, holding everything else still". The minus sign says: increase $w$ and the loss goes down.
+
+<KeyIdea>
+The **chain rule**: to find how a nudge travels through a chain of steps, *multiply the local slopes* along the way.
+</KeyIdea>
+
+<Analogy title="Gears">
+Three gears in a row. The first turns the second 2 times as fast. The second turns the third 3 times as fast. So the first turns the third 2 × 3 = 6 times as fast. You never needed to look at the whole machine, only each pair of neighbouring gears. Local slopes are the gear ratios of a calculation.
+</Analogy>
+
+<DeepDive title="Why the product is exact in the limit">
+Each smooth step $g$ can be written near a point $u$ as $g(u + h) = g(u) + g'(u)\,h + O(h^2)$: a straight line plus an error that shrinks like $h^2$. Feed one step's output into the next and the linear parts multiply, while every error term stays of order $h^2$. Divide by $h$ and let $h \to 0$:
+
+$$
+(f \circ g)'(u) = f'\big(g(u)\big)\, g'(u)
+$$
+
+That's the chain rule. The $O(h^2)$ terms are exactly why your 0.1 nudge disagreed: tanh bends noticeably over a distance of 0.2 in $z$. The rule is a statement about the limit. Gradient descent then takes small but finite steps, which is why the learning rate has to stay modest.
+
+ReLU at 0 has no derivative (left slope 0, right slope 1). Frameworks use 0 there, a valid **subgradient**. Since an input lands on exactly 0.0 almost never, it rarely matters in practice.
+</DeepDive>
+
+---
+
+## Check it in *Python*
+
+The slow way to find a slope: nudge the input up and down by a tiny $h$ and measure. This **central difference** is more accurate than nudging one way only:
+
+$$
+\text{slope} \approx \frac{f(v + h) - f(v - h)}{2h}
+$$
+
+```python exercise title="numerical_slope(f, v, h)" hint="Evaluate f twice: once at v + h and once at v - h. Subtract, then divide by 2 * h."
+def numerical_slope(f, v, h=1e-5):
+    # estimate the slope of the one-input function f at v
+    ...
+```
+
+```python tests
+assert abs(numerical_slope(lambda t: t ** 2, 3.0) - 6.0) < 1e-6, "the slope of t² at 3 should be 6"
+assert abs(numerical_slope(math.tanh, 0.5) - (1 - math.tanh(0.5) ** 2)) < 1e-6, "the slope of tanh at 0.5 should be about 0.786"
+assert abs(numerical_slope(lambda t: 5 * t + 1, -2.0) - 5.0) < 1e-6, "a straight line with slope 5 should give 5"
+```
+
+```python solution
+def numerical_slope(f, v, h=1e-5):
+    return (f(v + h) - f(v - h)) / (2 * h)
+```
+
+Now compare the chain rule with the slow way, for both knobs:
+
+```python run title="Chain rule vs nudging"
+x, w, b, y = 2.0, 0.5, -0.5, 1.0
+v = forward(x, w, b, y)
+
+# local slopes, from the forward values
+dL_de = 2 * v["e"]
+de_da = 1.0
+da_dz = 1 - v["a"] ** 2
+dz_dp = 1.0
+dz_db = 1.0
+dp_dw = x
+
+chain_w = dL_de * de_da * da_dz * dz_dp * dp_dw
+chain_b = dL_de * de_da * da_dz * dz_db
+
+slow_w = numerical_slope(lambda t: forward(x, t, b, y)["L"], w)
+slow_b = numerical_slope(lambda t: forward(x, w, t, y)["L"], b)
+
+print(f"dL/dw   chain rule {chain_w:+.6f}   nudging {slow_w:+.6f}")
+print(f"dL/db   chain rule {chain_b:+.6f}   nudging {slow_b:+.6f}")
+```
+
+Notice that `chain_w` and `chain_b` share almost everything: the first three factors are the same. Hold on to that. It's the trick that makes the next lesson fast.
+
+---
+
+## When paths *split*
+
+So far each value reached the loss along one path. What if it reaches it along two? Take the example from last lesson, where $b$ feeds both brackets:
+
+$$
+f = (a + b)\cdot(b + c)
+$$
+
+A nudge to $b$ travels to $f$ along two routes at the same time. For a small nudge, the two effects don't interfere, so they **add up**. Along each route, you still multiply local slopes.
+
+<Quiz
+  question="With a = 1, b = 2, c = 3, how much does f change per unit nudge of b?"
+  options={["3", "5", "8", "15"]}
+  answer={2}
+  feedback={[
+    "That's only the route through (b + c): its slope is the other bracket, a + b = 3. What about the route through (a + b)?",
+    "That's only the route through (a + b): its slope is the other bracket, b + c = 5. b also reaches f through (b + c).",
+    null,
+    "15 is f itself. We want how fast f changes when b moves.",
+  ]}
+  explain="Route through (a + b): the multiply's slope for that bracket is the other bracket, b + c = 5, and the bracket's slope for b is 1. So 5. Route through (b + c): (a + b) × 1 = 3. Add the routes: 8."
+/>
+
+```python run title="Check: two routes add up"
+f = lambda b: (1 + b) * (b + 3)
+print("nudging gives", round(numerical_slope(f, 2.0), 6))
+print("5 + 3 =", 5 + 3)
+```
+
+<DeepDive title="The multivariable chain rule and Jacobians">
+If $f$ depends on $b$ through intermediate values $u_1, \dots, u_k$, then
+
+$$
+\frac{\partial f}{\partial b} = \sum_{i=1}^{k} \frac{\partial f}{\partial u_i}\,\frac{\partial u_i}{\partial b}
+$$
+
+Sum over routes, multiply along each route. With vectors, each step $u = g(v)$ has a **Jacobian**, the matrix $J_g$ of every output's slope for every input. A chain of steps has Jacobian $J = J_{g_n} \cdots J_{g_2} J_{g_1}$, and the sum over routes is hidden inside the matrix products.
+
+For a scalar loss, the leftmost factor is a row vector. Multiplying from the left, $\big((\nabla_u L)^\top J_{g_n}\big) J_{g_{n-1}} \cdots$, keeps everything a vector: a chain of **vector-Jacobian products**, never a full matrix-matrix product. Next lesson is that idea, drawn on the graph.
+</DeepDive>
+
+<Recap>
+
+- A slope is a multiplier: for small nudges, change out ≈ slope × change in.
+- Each step has a cheap **local slope** built from values the forward pass already computed.
+- **Chain rule:** multiply local slopes along a path to get the slope from start to end.
+- When a value reaches the output along several paths, **add** the paths.
+
+</Recap>
+
+Next: run the chain rule backwards through the whole graph, once, and get every slope together.

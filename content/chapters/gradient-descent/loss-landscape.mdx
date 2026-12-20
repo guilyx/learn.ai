@@ -1,0 +1,157 @@
+## Every setting has a *score*
+
+In the last chapter you fitted a line to twelve flats. Every choice of the two knobs, w and b, gave a different line, and every line had a loss: its mean squared error.
+
+So here's a way to picture all the lines at once. Take every possible setting of the knobs and record its loss. That collection of scores is called the **loss landscape**. Finding the best model means finding its lowest point.
+
+One change for this chapter: new units. Sizes are now in hundreds of m² and prices in hundreds of thousands of pounds.
+
+| Flat | Before | Now |
+| --- | --- | --- |
+| Size | 75 m² | 0.75 |
+| Price | £300k | 3.0 |
+
+The line itself doesn't change. The best slope is still about 3, and the best intercept becomes 0.39 (that's £39k). Smaller numbers keep the maths tidy, and in lesson 4 you'll see that the scale of your numbers matters a lot to how learning goes.
+
+```python setup
+import numpy as np
+import matplotlib.pyplot as plt
+
+sizes = np.array([30, 42, 48, 54, 62, 69, 77, 86, 91, 103, 105, 115])
+prices = np.array([156, 182, 182, 184, 199, 234, 271, 268, 320, 362, 355, 402])
+
+x = sizes / 100   # size in 100 m²
+y = prices / 100  # price in £100k
+
+def loss(w, b):
+    return np.mean((w * x + b - y) ** 2)
+```
+
+---
+
+## One knob, one *curve*
+
+Start simple. Freeze b at 0.4 so only w moves. Now each value of w has one loss, and the landscape is a curve.
+
+<LossCurveLink />
+
+Slide w across its whole range. Each slope you try leaves a dot on the lower plot. Watch the residuals in the top plot shrink as the dot sinks, then grow again as you go past the best line. When you've mapped enough, reveal the whole curve.
+
+It's a valley with a single lowest point, at w ≈ 2.99. That's the best slope when b is 0.4.
+
+---
+
+## The shape of the *valley*
+
+Look at the curve's shape near the bottom. It's not a V. It's a smooth bowl, flat at the very bottom and steeper further out.
+
+<Predict
+  question="Moving w 1 away from the best value adds some amount of loss. How many times as much loss does moving 2 away add?"
+  min={1}
+  max={8}
+  step={0.5}
+  unit="×"
+  answer={4}
+  tolerance={0.5}
+  explain="Four times. The extra loss grows with the square of the distance from the bottom: twice as far, 2² = 4 times the extra loss. That's because the loss is built from squared errors, so the curve is a parabola."
+/>
+
+<UnderTheHood title="The exact curve">
+
+With b fixed, each squared error $(w x_i + b - y_i)^2$ is a quadratic in $w$, and so is their average. Expanding it:
+
+$$
+L(w) = \overline{x^2}\, w^2 - 2\,\overline{x(y - b)}\, w + \overline{(y - b)^2}
+$$
+
+where a bar means the average over the twelve flats. For our data, $\overline{x^2} \approx 0.61$, so the curve is
+
+$$
+L(w) \approx 0.030 + 0.61\,(w - 2.99)^2
+$$
+
+A parabola whose lowest point is at $w \approx 2.99$, with a loss of about 0.030 that no line can get below.
+
+</UnderTheHood>
+
+---
+
+## Two knobs, a *landscape*
+
+Now unfreeze b. With two knobs, every setting is a point on a map: w across, b up. The loss at each point is its height. The landscape has become a surface, and we draw it from above, like a hiking map.
+
+<LossMap />
+
+Drag the marker around. The right-hand plot shows the line for wherever you are. Find the lowest spot, then check with "Show the lowest point".
+
+Three things to notice:
+
+- The rings are **contour lines**: every setting on one ring has the same loss.
+- The lowest point sits in the middle of the smallest ring.
+- The valley is long, thin and tilted. Raise w and lower b together and the loss barely changes: the line pivots around the middle of the data, which stays roughly right. Change only one of them and the loss shoots up.
+
+<KeyIdea>
+Every model sits somewhere on its loss landscape. Training means *finding the lowest point*.
+</KeyIdea>
+
+---
+
+## Mapping it by *brute force*
+
+One way to find the bottom: check every point on a grid, like the grid search from the last chapter's project.
+
+```python run title="Map the landscape"
+ws = np.linspace(0, 6, 100)
+bs = np.linspace(-2, 3, 100)
+grid = np.array([[loss(w, b) for w in ws] for b in bs])
+
+i, j = np.unravel_index(grid.argmin(), grid.shape)
+print(f"checked {grid.size} settings")
+print(f"lowest found: w = {ws[j]:.2f}, b = {bs[i]:.2f}, loss = {grid.min():.4f}")
+
+plt.contourf(ws, bs, np.log(grid), levels=20, cmap="magma")
+plt.xlabel("w")
+plt.ylabel("b")
+plt.title("log of the loss (dark is low)")
+plt.show()
+```
+
+Ten thousand settings to find w ≈ 3.03 and b ≈ 0.37: close, but only as close as the grid spacing allows. Fine for two knobs. Now try more.
+
+<Quiz
+  question="To map a model with 3 knobs, trying 100 values for each, how many settings would you have to check?"
+  options={["300", "30,000", "1,000,000", "It depends on the data"]}
+  answer={2}
+  feedback={[
+    "That's 100 per knob, added up. But every value of one knob has to be tried with every combination of the others.",
+    "Close in spirit, but it's 100 × 100 × 100, not 3 × 100 × 100.",
+    null,
+    "The count only depends on the number of knobs and values per knob, not on the data.",
+  ]}
+  explain="100 × 100 × 100 = 1,000,000. Each extra knob multiplies the work by 100. A small neural network has thousands of knobs, so mapping its landscape is out of the question."
+/>
+
+<DeepDive title="Why this landscape has exactly one valley">
+
+For a linear model with MSE, the loss is $L(\theta) = \frac{1}{n}\lVert X\theta - y\rVert^2$, where each row of $X$ is $(x_i, 1)$ and $\theta = (w, b)$. Its second-derivative matrix (the Hessian) is $\frac{2}{n}X^\top X$, which is positive semi-definite, so $L$ is **convex**: a single bowl with no false bottoms. Here $X^\top X$ is invertible, so the minimum is unique.
+
+The contours are ellipses whose axes point along the eigenvectors of $X^\top X$. The ratio of the axis lengths is $\sqrt{\lambda_{\max}/\lambda_{\min}}$, about 6 for our data, which is why the valley looks so long and thin. Lesson 4 shows what that does to learning.
+
+Neural networks are not convex. Their landscapes have many valleys, plateaus and saddle points. Li et al. (2018), "Visualizing the Loss Landscape of Neural Nets", made pictures of some of them.
+
+</DeepDive>
+
+---
+
+## The *recap*
+
+<Recap>
+
+- The **loss landscape** is the loss for every setting of the knobs.
+- With one knob it's a curve. With two it's a surface, drawn as a map with **contour lines**.
+- For a line and MSE, it's a smooth bowl with a single lowest point.
+- Mapping the whole landscape costs 100 tries per knob, multiplied together. That stops working fast.
+
+</Recap>
+
+Next: how to find the bottom without a map, by feeling which way is downhill.

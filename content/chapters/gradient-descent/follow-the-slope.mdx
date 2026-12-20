@@ -1,0 +1,201 @@
+## Downhill in the *fog*
+
+Mapping the whole landscape is too expensive. So imagine you're standing somewhere on it in thick fog. You can't see the valley. All you can feel is the ground under your feet: which way it tilts, and how steeply.
+
+That's enough. Take a step in the downhill direction. Feel the ground again. Step again. Keep going until the ground is flat.
+
+This is **gradient descent**, the method that trains almost every model in modern AI, from this line to the largest language models. This lesson builds it for one knob.
+
+<Analogy title="Finding the bottom of a dark room">
+In a dark room with a sloping floor, you'd find the lowest corner by shuffling whichever way your feet tell you is down. You never see the room. You only need the tilt where you're standing, over and over.
+</Analogy>
+
+```python setup
+import numpy as np
+
+sizes = np.array([30, 42, 48, 54, 62, 69, 77, 86, 91, 103, 105, 115])
+prices = np.array([156, 182, 182, 184, 199, 234, 271, 268, 320, 362, 355, 402])
+
+x = sizes / 100   # size in 100 m²
+y = prices / 100  # price in £100k
+
+def loss_w(w):
+    # the loss with b frozen at 0.4, as in the visuals
+    return np.mean((w * x + 0.4 - y) ** 2)
+```
+
+---
+
+## The slope at a *point*
+
+Here's the one-knob loss curve from last lesson, with b frozen at 0.4. The ball is the current value of w. The straight line touching the curve at the ball shows the **slope** there: how fast the loss changes as you nudge w.
+
+<SlopeWalker mode="slope" start={4.6} />
+
+Drag the ball around and read the slope:
+
+- **Positive slope**: the loss goes up as w increases. Downhill is to the left, so decrease w.
+- **Negative slope**: the loss goes down as w increases. Downhill is to the right, so increase w.
+- **Zero slope**: flat ground. You're at the bottom.
+
+The slope also says *how* steep. Far from the bottom it's big. Near the bottom it's small. In maths, the slope of a curve at a point is called its **derivative**.
+
+<Quiz
+  question="At the current w, the slope is −2.4. What should you do to w to lower the loss?"
+  options={["Increase it", "Decrease it", "Leave it: a negative slope means you're at the bottom"]}
+  answer={0}
+  feedback={[
+    null,
+    "Decreasing w moves you in the direction where the loss goes up. A negative slope means the loss falls as w grows.",
+    "At the bottom the slope is zero, not negative. −2.4 means the ground is tilted, and quite steeply.",
+  ]}
+  explain="A negative slope means the loss falls as w increases, so you increase w. Always move against the sign of the slope."
+/>
+
+---
+
+## Take a *step*
+
+Turn that into a rule. To step downhill, move w by a small amount against the slope:
+
+$$
+w_{\text{new}} = w - \text{learning rate} \times \text{slope}
+$$
+
+In words: work out the slope, multiply it by a small number called the **learning rate**, and subtract. The minus sign makes you go downhill. The slope's size makes the step big when the ground is steep and small when it's gentle.
+
+Press "Take a step" a few times, then press Play. The learning rate here is 0.3.
+
+<SlopeWalker start={5.5} lr={0.3} />
+
+Watch the steps. The first one is big, because the slope is steep. Each step after is smaller, because the ground flattens as you near the bottom. You never have to tell it to slow down. From w = 5.5 it settles after 15 steps.
+
+<KeyIdea>
+Gradient descent: find the slope, take a small step the *opposite way*, repeat.
+</KeyIdea>
+
+---
+
+## Predict the next *step*
+
+<Predict
+  question="The ball is at w = 4.0, the slope there is +1.23, and the learning rate is 0.3. Where does the next step land?"
+  min={3}
+  max={5}
+  step={0.01}
+  answer={3.63}
+  tolerance={0.05}
+  explain="4.0 − 0.3 × 1.23 = 4.0 − 0.369 = 3.63. A positive slope means w goes down, and the step is the learning rate times the slope."
+/>
+
+<DeepDive title="Why a small step against the slope always helps">
+
+Near any point, a smooth function looks like its tangent line. That's the first-order Taylor approximation:
+
+$$
+L(w + \Delta) \approx L(w) + L'(w)\,\Delta
+$$
+
+Choose $\Delta = -\eta\, L'(w)$ for a learning rate $\eta > 0$. Then
+
+$$
+L(w + \Delta) \approx L(w) - \eta\, L'(w)^2
+$$
+
+and $L'(w)^2$ is never negative, so the loss goes down, as long as $\eta$ is small enough for the tangent line to be a good guide. How small is "small enough" is the subject of the next lesson. In practice, you stop when the slope (or the improvement per step) drops below a tolerance, or after a fixed number of steps.
+
+</DeepDive>
+
+---
+
+## Measuring a slope with *code*
+
+How does a computer get the slope? The simplest way: nudge w a tiny bit each way and see how much the loss changes.
+
+$$
+\text{slope} \approx \frac{L(w + h) - L(w - h)}{2h}
+$$
+
+with $h$ something tiny, like 0.0001. Rise over run, over a very short run.
+
+```python exercise title="numeric_slope(f, w)" hint="Return (f(w + h) - f(w - h)) / (2 * h). The function f is passed in, so call it like any other function."
+def numeric_slope(f, w, h=1e-4):
+    # estimate the slope of f at w by nudging w by h each way
+    ...
+```
+
+```python tests
+assert abs(numeric_slope(lambda w: w ** 2, 3) - 6) < 1e-6, "the slope of w² at w = 3 should be 6"
+assert abs(numeric_slope(lambda w: 5 * w + 1, 0) - 5) < 1e-6, "the slope of a straight line 5w + 1 should be 5 everywhere"
+assert abs(numeric_slope(loss_w, 4.0) - 1.2298) < 1e-3, f"the loss slope at w = 4.0 should be about 1.23, got {numeric_slope(loss_w, 4.0):.4f}"
+```
+
+```python solution
+def numeric_slope(f, w, h=1e-4):
+    return (f(w + h) - f(w - h)) / (2 * h)
+```
+
+<UnderTheHood title="The exact slope of the MSE">
+
+Nudging works for any function, but it costs two loss calculations per knob. For MSE we can work out the slope exactly. Each squared error $(w x_i + b - y_i)^2$ has slope $2(w x_i + b - y_i)\,x_i$ with respect to $w$ (the chain rule: the outer square gives $2(\ldots)$, the inside gives $x_i$). Average over the flats:
+
+$$
+\frac{dL}{dw} = \frac{2}{n}\sum_{i=1}^{n} (w x_i + b - y_i)\,x_i
+$$
+
+In NumPy: `2 * np.mean((w * x + b - y) * x)`. Real libraries compute exact slopes like this automatically, for millions of knobs at once. That's backpropagation, in chapter 6.
+
+</UnderTheHood>
+
+---
+
+## The whole *loop*
+
+Put the pieces together: measure the slope, step, repeat.
+
+```python run title="Gradient descent, one knob"
+w = 5.5
+lr = 0.3
+
+for step in range(15):
+    s = numeric_slope(loss_w, w)
+    print(f"step {step:>2}:  w = {w:.4f}   loss = {loss_w(w):.4f}   slope = {s:+.4f}")
+    w = w - lr * s
+
+print(f"\nfinal w = {w:.4f}")
+```
+
+The same numbers as the ball in the visual. The loss falls fast at first, then slowly, as the slope fades towards zero. Try a different starting `w`, like 0.5. It ends up in the same place.
+
+<Quiz
+  question="Gradient descent has reached the exact bottom of the curve. What happens on the next step?"
+  options={[
+    "It jumps back up the other side",
+    "It stays put, because the slope is zero",
+    "It keeps going in the same direction",
+    "It stops with an error",
+  ]}
+  answer={1}
+  feedback={[
+    "A jump needs a slope to push it. At the bottom there isn't one.",
+    null,
+    "Gradient descent has no memory of its direction. Each step only looks at the slope where it is now.",
+    "Nothing breaks. The step is learning rate × 0, which is 0.",
+  ]}
+  explain="The step is learning rate × slope, and the slope at the bottom is zero. So w stays where it is. That's how gradient descent knows it's done."
+/>
+
+---
+
+## The *recap*
+
+<Recap>
+
+- The **slope** (derivative) says which way is uphill and how steep it is.
+- **Gradient descent** steps against the slope: `w = w - learning_rate * slope`.
+- Steps shrink on their own as the ground flattens near the bottom.
+- You can estimate a slope by nudging a knob, or calculate it exactly with calculus.
+
+</Recap>
+
+Next: the learning rate. Too small and you crawl. Too big and you never arrive.

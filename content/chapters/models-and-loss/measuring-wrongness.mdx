@@ -1,0 +1,204 @@
+## One number for *wrongness*
+
+"That line looks a bit off" isn't something a computer can act on. To compare two lines, or to let a computer search for the best one, we need a single number that says how wrong a model is.
+
+That number is called the **loss**. Lower is better. Zero means every prediction is exactly right. You'll also see it called the cost or the error. They all mean the same thing: one number for "how wrong, overall".
+
+The average miss from the last lesson was already a loss. This lesson looks at how to build one, and why the one most of machine learning uses squares the misses.
+
+<Analogy title="A golf score">
+A round of golf is eighteen holes of good and bad shots, but it ends as one number, and lower is better. That's what lets two players compare rounds. A loss does the same for a model: lots of predictions, some good and some bad, rolled into one number you can compare.
+</Analogy>
+
+```python setup
+import numpy as np
+
+sizes = np.array([30, 42, 48, 54, 62, 69, 77, 86, 91, 103, 105, 115])
+prices = np.array([156, 182, 182, 184, 199, 234, 271, 268, 320, 362, 355, 402])
+```
+
+---
+
+## Why not add up the *misses*?
+
+The first idea most people have: add up all the residuals. Flats above the line count as plus, flats below as minus.
+
+<Quiz
+  question="A flat line at the average price (about £260k) predicts the same price for every flat, whatever its size. What do its twelve residuals add up to?"
+  options={[
+    "Zero",
+    "About +£500k",
+    "About −£500k",
+    "You'd need the full list of prices to say",
+  ]}
+  answer={0}
+  feedback={[
+    null,
+    "The flats above the average and the flats below it balance out. That's what an average is.",
+    "The flats below the average and the flats above it balance out. That's what an average is.",
+    "You don't. The average is, by definition, the point where the amounts above and below balance.",
+  ]}
+  explain="The pluses and minuses cancel exactly. A line that ignores size completely scores a perfect zero."
+/>
+
+Now press "Find a perfect line" below. It finds a line that says bigger flats are *cheaper*, and its misses still add up to zero.
+
+<SquaredErrors measures="sum" />
+
+Any line through the centre of the data scores zero this way. Adding up signed misses can't tell a useless line from a good one. Every miss has to count as bad, whichever side it's on.
+
+---
+
+## Two ways to make every miss *count*
+
+There are two common fixes.
+
+**Ignore the sign.** Take the size of each residual and average them. This is the average miss from the last lesson, properly called the **mean absolute error (MAE)**.
+
+**Square it.** Multiply each residual by itself, which also makes it positive, then average. This is the **mean squared error (MSE)**:
+
+$$
+\text{MSE} = \frac{1}{n} \sum_{i=1}^{n} \left(y_i - \hat{y}_i\right)^2
+$$
+
+In words: for each of the $n$ flats, take the real price $y_i$ minus the predicted price $\hat{y}_i$, square it, then average all of those.
+
+Squaring has a picture. Draw each residual as the side of a square. Its squared error is the square's area, and the MSE is the average area.
+
+<SquaredErrors measures="mae,mse" dragPoints={false} />
+
+Switch between MAE and MSE. In MAE, every £1k of miss costs the same. In MSE, the big misses have much bigger squares.
+
+<Quiz
+  question="Flat A is £10k off the line. Flat B is £30k off. How much more does flat B add to the MSE than flat A?"
+  options={["3 times as much", "9 times as much", "30 times as much", "The same amount"]}
+  answer={1}
+  feedback={[
+    "That's what happens with MAE. With MSE the miss is squared: 30 × 30 against 10 × 10.",
+    null,
+    "Squaring 30 gives 900, and squaring 10 gives 100. Compare those two.",
+    "Only if the loss ignored how big the misses are. Both MAE and MSE care.",
+  ]}
+  explain="30² = 900 and 10² = 100. Three times the miss, nine times the square. MSE punishes big misses much more than small ones."
+/>
+
+---
+
+## Outliers *shout*
+
+That harshness has a side effect. One flat that's wildly off can dominate the whole score.
+
+<Predict
+  question="A typo turns the 77 m² flat's price from £271k into £471k. The line stays at w = 3, b = 40. The MAE roughly doubles, from £14k to £31k. How many times bigger does the MSE get?"
+  min={1}
+  max={30}
+  step={1}
+  unit="×"
+  answer={12}
+  tolerance={2}
+  explain="The MSE goes from 297 to 3,630, about 12 times bigger. That flat's miss is £200k, and its square is 200 × 200 = 40,000. Averaged over 12 flats, that one square adds about 3,333 on its own: 92% of the new MSE."
+/>
+
+Try it. Drag the 77 m² flat up to about £471k and watch the bar under the plot: it shows each flat's share of the loss.
+
+<SquaredErrors measures="mae,mse" />
+
+Then press "Fit the best line" in each mode, and "Compare best lines". The typo drags the best MSE line towards it: its prediction for that flat rises by about £17k. The best MAE line rises by only about £4k.
+
+<Callout kind="note" title="Good or bad?">
+It depends on what the outlier is. If it's a typo, MSE overreacts, and you should fix the data or use a loss like MAE. If it's real, and a big miss really is much worse than a small one, MSE's harshness is exactly what you want.
+</Callout>
+
+---
+
+## MSE in *code*
+
+Write the loss you'll use for the rest of this course.
+
+```python exercise title="mse(y, y_hat)" hint="Subtract, square with ** 2, then take the mean: np.mean((y - y_hat) ** 2)."
+def mse(y, y_hat):
+    # y: real prices, y_hat: predicted prices (NumPy arrays of the same length)
+    ...
+```
+
+```python tests
+assert mse(np.array([1, 2]), np.array([1, 4])) == 2.0, "mse([1, 2], [1, 4]) should be 2.0: misses 0 and 2, squares 0 and 4, average 2"
+assert mse(prices, prices) == 0, "a perfect prediction should have an MSE of 0"
+assert abs(mse(prices, 3 * sizes + 40) - 297.083) < 0.01, "the line w = 3, b = 40 should have an MSE of about 297.08 on the flats"
+```
+
+```python solution
+def mse(y, y_hat):
+    return np.mean((y - y_hat) ** 2)
+```
+
+Now score a few lines with both losses:
+
+```python run title="Score some lines"
+def mae(y, y_hat):
+    return np.mean(np.abs(y - y_hat))
+
+for w, b in [(1.2, 170), (2.5, 80), (3, 40)]:
+    y_hat = w * sizes + b
+    print(f"w={w:<4} b={b:<4} MAE={mae(prices, y_hat):5.1f}   MSE={mse(prices, y_hat):7.1f}")
+```
+
+MSE is in "thousands of pounds, squared", which is hard to picture. Its square root, the **root mean squared error (RMSE)**, is back in pounds. For the best line here, it's about £17k.
+
+---
+
+## Why squares *win*
+
+Most of machine learning uses squared error, or a close relative, for three reasons:
+
+1. **Big misses matter more.** Being £50k off is usually more than five times as bad as being £10k off.
+2. **It's smooth.** The loss changes gently as you turn a knob, with no sharp corners. In the next chapter, that's what lets a computer feel its way downhill to the best line.
+3. **The best line has an exact formula.** For a straight line and MSE, you can calculate the best w and b directly. You'll do it in the project.
+
+One more thing: different losses pick different best lines. The best line by MSE is w ≈ 3.00, b ≈ 39.3. The best by MAE, from the last lesson, is w ≈ 3.07, b ≈ 34.7. Choosing a loss is choosing what "best" means.
+
+<KeyIdea>
+A loss turns "how wrong" into one number. Training a model means *making that number small*.
+</KeyIdea>
+
+<UnderTheHood title="Why smoothness matters">
+
+The slope of $r^2$ is $2r$. Near the best fit the residuals get small, so the slope shrinks smoothly towards zero, and that tells you how far you still have to go.
+
+The slope of $|r|$ is $-1$ for negative $r$ and $+1$ for positive $r$. It jumps at zero and never gets smaller as you approach the bottom. Methods that follow the slope, like gradient descent in chapter 3, work much better on smooth losses.
+
+The smoothness also gives the exact formula. At the lowest point of the MSE, the slope in the w direction and the slope in the b direction are both zero. That's two linear equations in two unknowns, which you can solve directly.
+
+</UnderTheHood>
+
+<DeepDive title="MSE is maximum likelihood under Gaussian noise">
+
+Suppose each price is the line plus independent noise: $y_i = w x_i + b + \varepsilon_i$ with $\varepsilon_i \sim \mathcal{N}(0, \sigma^2)$. The log-likelihood of the data is
+
+$$
+\log p(\mathbf{y} \mid w, b) = -\frac{1}{2\sigma^2} \sum_{i=1}^{n} (y_i - w x_i - b)^2 + \text{const}
+$$
+
+so the $(w, b)$ that make the data most likely are exactly the ones that minimise the MSE. If the noise follows a Laplace distribution instead, with heavier tails, the same argument gives the MAE.
+
+You can see the difference in the simplest model of all, a single constant $c$ for every flat. The $c$ that minimises MSE is the mean price (£259.6k here). The $c$ that minimises MAE is the median (£251k). The median ignores how extreme the extremes are, which is why MAE shrugs off outliers.
+
+Least squares was published by Legendre in 1805. Gauss published his version in 1809, claiming he had used it since 1795, and justified it with exactly this Gaussian-noise argument.
+
+</DeepDive>
+
+---
+
+## The *recap*
+
+<Recap>
+
+- A **loss** is one number for how wrong a model is. Lower is better.
+- Adding up signed residuals fails: overs and unders cancel.
+- **MAE** averages the sizes of the misses. **MSE** averages their squares.
+- MSE punishes big misses hard, so outliers can dominate it.
+- MSE is smooth and has an exact solution for lines, which is why it's the default.
+
+</Recap>
+
+Next, the project: use MSE to find the best line by searching, then check it against the exact formula.

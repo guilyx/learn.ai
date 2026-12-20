@@ -1,0 +1,207 @@
+## From a score to a *decision*
+
+So far, your models have predicted numbers: a price, a temperature, a point on a line. Many real questions want a decision instead. Spam or not? Fraud or not? Cat or dog?
+
+These are **classification** problems: the answer is one of a few labels. With two labels it's called **binary classification**, and that's this whole chapter.
+
+Here's a natural first attempt. Give each message a **score**: add a point for every suspicious word, subtract points for things that look personal. A big positive score means "probably spam". A big negative score means "probably fine".
+
+The trouble is that a score can be any number: 0.3, 7, −40. What does a score of 7 mean? How sure is that? You need a way to turn any score into something you can read and act on.
+
+---
+
+## Squash it into *0 to 1*
+
+The fix is to squash the score into a **probability**: a number between 0 and 1 that says how likely the message is to be spam.
+
+Drag the point along the curve. Then flip to the hard cut and compare.
+
+<SigmoidSquash />
+
+The S-shaped curve is called the **sigmoid**. Whatever score goes in, a number between 0 and 1 comes out. A score of 0 gives exactly 0.5: the model can't tell. Big positive scores creep towards 1, big negative ones towards 0, and neither end is ever quite reached.
+
+<KeyIdea>
+The sigmoid turns any score into a *probability*. The score says which way to lean. The probability says how sure to be.
+</KeyIdea>
+
+<Analogy title="A dimmer switch, not a light switch">
+A hard cut is a light switch: on or off. The sigmoid is a dimmer. Push the score up and the light gets brighter, smoothly, until it's almost fully on. You can always tell a 55% hunch from a 99% certainty.
+</Analogy>
+
+---
+
+## The *formula*
+
+The sigmoid has a short formula. Write the score as $z$:
+
+$$
+\sigma(z) = \frac{1}{1 + e^{-z}}
+$$
+
+In words: take $e$ (about 2.718) to the power of minus the score, add 1, and divide 1 by the result. When $z$ is large, $e^{-z}$ is tiny, so you get almost $1/1 = 1$. When $z$ is very negative, $e^{-z}$ is huge, so you get almost 0.
+
+<Predict
+  question="Before you run anything: what is σ(0), as a percentage?"
+  min={0} max={100} step={1} unit="%"
+  answer={50}
+  tolerance={2}
+  explain="e⁰ = 1, so σ(0) = 1 / (1 + 1) = 0.5. A score of exactly zero means the model has no lean either way."
+/>
+
+Run this to see the squash on a few scores. Change the list and run it again.
+
+```python run title="The sigmoid in NumPy"
+import numpy as np
+
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+for z in [-6, -2, 0, 2, 6]:
+    print(f"score {z:>3}  →  probability {sigmoid(z):.4f}")
+```
+
+A score of 2 already gives 88%. A score of 6 gives 99.75%. The curve is steep in the middle and flat at the ends.
+
+<UnderTheHood title="Odds and log-odds">
+Gamblers talk in **odds**: the chance something happens divided by the chance it doesn't. A probability of 0.8 is odds of 0.8 / 0.2 = 4, "4 to 1".
+
+The sigmoid's inverse is the **logit**, the log of the odds:
+
+$$
+z = \log\frac{p}{1 - p}
+$$
+
+So the score your model produces is the log-odds of spam. Adding 1 to the score multiplies the odds by $e \approx 2.72$. That's why logistic regression weights are often read as "each extra suspicious word multiplies the odds of spam by $e^{w}$".
+</UnderTheHood>
+
+<DeepDive title="Why this particular S-curve?">
+Many functions squash numbers into $(0, 1)$. The sigmoid is the standard choice for three connected reasons.
+
+1. **It falls out of probability.** If the two classes' features are Gaussian with a shared covariance, Bayes' rule gives $P(y{=}1 \mid x) = \sigma(w^\top x + b)$ exactly. More generally, assuming the log-odds are linear in the features *is* logistic regression.
+2. **Its slope is easy.** $\sigma'(z) = \sigma(z)\,(1 - \sigma(z))$. That makes the gradient of the log loss (two steps from now) collapse to the very clean $(p - y)\,x$.
+3. **It generalises.** For $K$ classes, the softmax $p_k = e^{z_k} / \sum_j e^{z_j}$ is the natural extension. With two classes, softmax over $(z, 0)$ is exactly $\sigma(z)$.
+</DeepDive>
+
+---
+
+## Steepness and *shift*
+
+A real model computes the score from the message. With one feature, the number of suspicious words $x$, the score is a line, $z = w x + b$, and the probability is $\sigma(w x + b)$. This is **logistic regression**: a line, squashed.
+
+- $w$ sets how **steep** the curve is: how quickly the model goes from "fine" to "spam".
+- $b$ **shifts** it left or right.
+
+The model switches its answer where the probability crosses 50%, at $x = -b / w$. Move the sliders and try to sort as many messages right as you can. Then press **Fit it for me**.
+
+<SigmoidFit />
+
+The fit settles near $w = 0.97$, $b = -3.91$, so the 50% point sits at about 4 suspicious words. It gets 29 of the 35 messages right. The six it misses are real messages full of "free" and "win", and spam that's sneakier than usual. No single cut-off could sort them all.
+
+<Quiz
+  question="You double both w and b, from (1, −4) to (2, −8). What happens to the curve?"
+  options={[
+    "It moves 4 words to the right",
+    "It stays centred at 4 words but gets steeper",
+    "It gets flatter",
+    "It flips upside down",
+  ]}
+  answer={1}
+  feedback={[
+    "The 50% point is at −b / w = 8 / 2 = 4, the same as before. Doubling both doesn't shift it.",
+    null,
+    "A bigger w makes the switch from 0 to 1 happen faster, so the curve gets steeper, not flatter.",
+    "That happens when w changes sign. Here w stays positive.",
+  ]}
+  explain="The midpoint −b / w doesn't change, so the model sorts every message exactly the same way. But it becomes more confident: messages near 4 words get pushed closer to 0 or 1. Whether that's better is a question for the loss, which is next."
+/>
+
+---
+
+## Grading a *probability*
+
+To fit $w$ and $b$ automatically, you need a single number that says how wrong the model is. That's the loss. For probabilities, the standard one is **log loss**, also called **binary cross-entropy**.
+
+The idea: look at the probability the model gave to the *right* answer, and take its negative log. If the message is spam and the model said 0.9, the loss is $-\log 0.9 = 0.11$. If it said 0.01, the loss is $-\log 0.01 = 4.6$.
+
+Pick the true label, then slide the model's guess around.
+
+<LogLoss />
+
+For one message with true label $y$ (1 for spam, 0 for not) and predicted probability $p$:
+
+$$
+\text{loss} = -\big(y \log p + (1 - y)\log(1 - p)\big)
+$$
+
+Only one of the two terms is ever switched on. Average this over all your messages and you have the number training tries to shrink.
+
+```python run title="Log loss for a few guesses"
+import numpy as np
+
+def log_loss(y, p):
+    p = np.clip(p, 1e-12, 1 - 1e-12)   # avoid log(0)
+    return -np.mean(y * np.log(p) + (1 - y) * np.log(1 - p))
+
+y = np.array([1, 1, 0, 0])                 # spam, spam, real, real
+good = np.array([0.9, 0.8, 0.2, 0.1])
+unsure = np.array([0.6, 0.6, 0.4, 0.4])
+one_blunder = np.array([0.9, 0.01, 0.2, 0.1])
+
+print("good model:  ", round(log_loss(y, good), 3))
+print("unsure model:", round(log_loss(y, unsure), 3))
+print("one blunder: ", round(log_loss(y, one_blunder), 3))
+```
+
+One confident mistake costs more than being vaguely right about everything. That's deliberate: a model that says "1% chance of spam" about a scam deserves a big penalty.
+
+<UnderTheHood title="The gradient is error times input">
+With $p = \sigma(wx + b)$, the slope of the log loss for one example is
+
+$$
+\frac{\partial\,\text{loss}}{\partial w} = (p - y)\,x, \qquad \frac{\partial\,\text{loss}}{\partial b} = p - y
+$$
+
+The error $p - y$ is between −1 and 1. Each example nudges $w$ in proportion to how wrong it is and how big its feature is. Gradient descent averages those nudges and takes a step, exactly as in the gradient descent chapter. That's what the **Fit it for me** button runs: about 6,000 small steps with a learning rate of 0.05.
+</UnderTheHood>
+
+<DeepDive title="Why not mean squared error?">
+You could use $(y - p)^2$ instead. Two things go wrong.
+
+1. **Weak gradients when badly wrong.** With $p = \sigma(z)$, the slope of $(y - p)^2$ with respect to $z$ is $-2(y - p)\,\sigma'(z)$. When the model is confidently wrong, $\sigma'(z)$ is close to 0, so the model barely learns from its worst mistakes. Log loss cancels the $\sigma'$ factor and leaves $p - y$.
+2. **Not convex.** Squared error through a sigmoid has flat plateaus and can have several dips. Log loss for logistic regression is convex in $(w, b)$, so gradient descent can't get stuck in a bad valley.
+
+Log loss isn't arbitrary either. It's the negative log-likelihood of the labels under a Bernoulli model with probability $p$. Minimising it is maximum likelihood estimation. It's also the cross-entropy $H(y, p)$ between the true label distribution and the predicted one, which is where the name comes from.
+</DeepDive>
+
+---
+
+## Check your *intuition*
+
+<Quiz
+  question="A message really is spam. Which prediction gets the biggest log loss?"
+  options={[
+    "P(spam) = 0.99",
+    "P(spam) = 0.5",
+    "P(spam) = 0.3",
+    "P(spam) = 0.001",
+  ]}
+  answer={3}
+  feedback={[
+    "That's nearly perfect. The loss is −log 0.99 ≈ 0.01.",
+    "A coin flip costs −log 0.5 ≈ 0.69. Not great, but far from the worst.",
+    "Wrong side, but only mildly: −log 0.3 ≈ 1.2.",
+    null,
+  ]}
+  explain="−log 0.001 ≈ 6.9. Being confidently wrong is punished hardest, and the penalty has no ceiling: as p heads to 0, the loss heads to infinity."
+/>
+
+<Recap>
+
+- A **classifier** picks a label. With two labels, we predict the probability of one of them.
+- The **sigmoid** $\sigma(z) = 1 / (1 + e^{-z})$ squashes any score into a probability. Score 0 means 50%.
+- **Logistic regression** is a line squashed by a sigmoid: $p = \sigma(wx + b)$. $w$ sets steepness, $b$ shifts it, and the model flips its answer at $x = -b/w$.
+- **Log loss** (binary cross-entropy) grades probabilities and punishes confident mistakes hardest.
+
+</Recap>
+
+Next: two features instead of one, and the line where the model changes its mind.

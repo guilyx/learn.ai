@@ -1,0 +1,366 @@
+## Project: attention from *scratch*
+
+<Brief
+  goal="Implement scaled dot-product attention, causal masking and multi-head attention in NumPy, then look inside."
+  time="30 min"
+  skills={["NumPy", "Softmax", "Matrix shapes", "Masking", "Multi-head attention"]}
+>
+
+This is the engine at the heart of every transformer, and it fits in about 30 lines. You'll build it piece by piece, with tests at every step, and plot what it does. The weights here aren't trained, so don't expect meaningful patterns from them. The point is to get every shape and every number right.
+
+</Brief>
+
+The code cells share memory, like a notebook. Run them in order.
+
+```python setup
+import numpy as np
+import matplotlib.pyplot as plt
+
+rng = np.random.default_rng(42)
+tokens = ["the", "cat", "sat", "on", "the", "mat"]
+d = 8                                    # numbers per token
+
+def _positions(n, d):
+    pos = np.arange(n)[:, None]
+    i = np.arange(d // 2)[None, :]
+    angle = pos / 10000 ** (2 * i / d)
+    P = np.zeros((n, d))
+    P[:, 0::2] = np.sin(angle)
+    P[:, 1::2] = np.cos(angle)
+    return P
+
+_table = {w: rng.normal(size=d) for w in sorted(set(tokens))}
+X = np.array([_table[w] for w in tokens]) + 0.5 * _positions(len(tokens), d)   # embeddings + positions
+
+# projection matrices: random here, learned in a real model
+Wq = rng.normal(size=(d, d)) / np.sqrt(d)
+Wk = rng.normal(size=(d, d)) / np.sqrt(d)
+Wv = rng.normal(size=(d, d)) / np.sqrt(d)
+Wo = rng.normal(size=(d, d)) / np.sqrt(d)
+
+def show_weights(weights, title="", ax=None):
+    """Draw an attention-weights grid: rows are queries, columns are keys."""
+    if ax is None:
+        _, ax = plt.subplots(figsize=(4.8, 4.2))
+    ax.imshow(weights, cmap="YlOrBr", vmin=0, vmax=1)
+    ax.set_xticks(range(len(tokens)), tokens)
+    ax.set_yticks(range(len(tokens)), tokens)
+    ax.set_xlabel("key (looked at)")
+    ax.set_ylabel("query (looking)")
+    ax.grid(False)
+    for i in range(len(tokens)):
+        for j in range(len(tokens)):
+            w = weights[i, j]
+            ax.text(j, i, f"{w:.2f}", ha="center", va="center", fontsize=8, color="white" if w > 0.5 else "black")
+    ax.set_title(title)
+    return ax
+```
+
+---
+
+<Milestone n={1} title="A softmax that never overflows" />
+
+Softmax raises $e$ to the power of each score. Computers can only store numbers up to about $10^{308}$, so $e^{1000}$ overflows to infinity, and infinity divided by infinity is "not a number":
+
+```python run title="The naive version breaks"
+scores = np.array([1000.0, 1001.0, 1002.0])
+with np.errstate(over="ignore", invalid="ignore"):
+    naive = np.exp(scores) / np.exp(scores).sum()
+print(naive)
+```
+
+The fix uses a neat fact: subtracting the same number from every score doesn't change softmax, because the factor $e^{-c}$ cancels top and bottom. So subtract the **largest** score first. The biggest exponent becomes $e^0 = 1$ and nothing overflows.
+
+Your softmax must also work on a 2-D array of scores, one row per query, normalising **each row** separately.
+
+```python exercise title="softmax(x)" hint="Use axis=-1 and keepdims=True everywhere: m = np.max(x, axis=-1, keepdims=True), e = np.exp(x - m), then e / e.sum(axis=-1, keepdims=True)."
+def softmax(x):
+    # x: a 1-D array, or a 2-D array of scores (one row per query).
+    # return weights along the last axis: each row positive and summing to 1.
+    # subtract each row's max first so large scores can't overflow.
+    x = np.asarray(x, dtype=float)
+    ...
+
+print(softmax([1000.0, 1001.0, 1002.0]))
+```
+
+```python tests
+assert np.allclose(softmax([2.0, 1.0, 0.0]), [0.665, 0.245, 0.090], atol=1e-3), "softmax([2, 1, 0]) should be about [0.665, 0.245, 0.090]"
+assert np.allclose(softmax([1000.0, 1001.0, 1002.0]), softmax([0.0, 1.0, 2.0])), "huge scores should give the same answer as [0, 1, 2], with no nan"
+_s = softmax(np.array([[1.0, 2.0, 3.0], [5.0, 5.0, 5.0]]))
+assert _s.shape == (2, 3), f"a 2-D input should give a 2-D output of the same shape, got {_s.shape}"
+assert np.allclose(_s.sum(axis=1), 1), "each row should add up to 1. Are you using axis=-1?"
+assert np.allclose(_s[1], 1 / 3), "a row of equal scores should give equal weights"
+assert np.allclose(softmax([0.0, -np.inf, 0.0]), [0.5, 0.0, 0.5]), "a score of -inf should get a weight of exactly 0 (you'll need this for masking)"
+```
+
+```python solution
+def softmax(x):
+    x = np.asarray(x, dtype=float)
+    m = np.max(x, axis=-1, keepdims=True)
+    e = np.exp(x - m)
+    return e / e.sum(axis=-1, keepdims=True)
+
+print(softmax([1000.0, 1001.0, 1002.0]))
+```
+
+---
+
+<Milestone n={2} title="Scaled dot-product attention" />
+
+Now the formula from the lesson:
+
+$$
+\text{Attention}(Q, K, V) = \text{softmax}\!\left(\frac{QK^\top}{\sqrt{d_k}}\right) V
+$$
+
+$Q$ and $K$ have one row per token and $d_k$ columns. Return both the output and the weights, so you can look at the weights later.
+
+```python exercise title="attention(Q, K, V)" hint="scores = Q @ K.T / np.sqrt(K.shape[-1]). weights = softmax(scores). Return weights @ V, weights."
+def attention(Q, K, V):
+    # Q: (n, d_k), K: (n, d_k), V: (n, d_v)
+    # return (output, weights) with shapes (n, d_v) and (n, n)
+    ...
+
+out, w = attention(X, X, X)
+print(out.shape, w.shape)
+```
+
+```python tests
+_o, _w = attention(X, X, X)
+assert _o.shape == (6, 8) and _w.shape == (6, 6), f"expected shapes (6, 8) and (6, 6), got {_o.shape} and {_w.shape}"
+assert np.allclose(_w.sum(axis=1), 1), "each row of weights should add up to 1"
+_Q = np.array([[1.0, 0.0]]); _K = np.array([[2.0, 0.0], [0.0, 2.0]]); _V = np.array([[10.0], [20.0]])
+_o2, _w2 = attention(_Q, _K, _V)
+assert np.allclose(_w2, softmax(np.array([[2.0, 0.0]]) / np.sqrt(2))), "scores should be Q @ K.T divided by sqrt(d_k), here sqrt(2)"
+assert np.allclose(_o2, _w2 @ _V), "the output should be weights @ V"
+_o3, _ = attention(X[:3], X, X)
+assert _o3.shape == (3, 8), "3 queries attending over 6 keys should give 3 outputs"
+```
+
+```python solution
+def attention(Q, K, V):
+    scores = Q @ K.T / np.sqrt(K.shape[-1])
+    weights = softmax(scores)
+    return weights @ V, weights
+
+out, w = attention(X, X, X)
+print(out.shape, w.shape)
+```
+
+---
+
+<Milestone n={3} title="Self-attention on a sentence" />
+
+In **self**-attention, queries, keys and values all come from the same tokens. `X` holds embeddings (plus positions) for "the cat sat on the mat": 6 rows of 8 numbers. Multiply it by the three projection matrices to get Q, K and V.
+
+```python exercise title="self_attention(X, Wq, Wk, Wv)" hint="Q, K, V = X @ Wq, X @ Wk, X @ Wv. Then return attention(Q, K, V)."
+def self_attention(X, Wq, Wk, Wv):
+    # project X into queries, keys and values, then run attention.
+    # return (output, weights)
+    ...
+```
+
+```python tests
+_o, _w = self_attention(X, Wq, Wk, Wv)
+assert _o.shape == (6, 8) and _w.shape == (6, 6), f"expected shapes (6, 8) and (6, 6), got {_o.shape} and {_w.shape}"
+_ref_o, _ref_w = attention(X @ Wq, X @ Wk, X @ Wv)
+assert np.allclose(_w, _ref_w), "weights should come from Q = X @ Wq and K = X @ Wk"
+assert np.allclose(_o, _ref_o), "the output should use V = X @ Wv"
+```
+
+```python solution
+def self_attention(X, Wq, Wk, Wv):
+    Q, K, V = X @ Wq, X @ Wk, X @ Wv
+    return attention(Q, K, V)
+```
+
+Compare two versions side by side. On the left, the projections are the identity matrix, so each token's query and key are just its own vector. On the right, the random projections.
+
+```python run autorun title="Who looks at whom?"
+I = np.eye(d)
+_, w_identity = self_attention(X, I, I, I)
+_, w_random = self_attention(X, Wq, Wk, Wv)
+fig, axes = plt.subplots(1, 2, figsize=(9.6, 4.4))
+show_weights(w_identity, "identity projections", axes[0])
+show_weights(w_random, "random projections", axes[1])
+plt.tight_layout()
+plt.show()
+```
+
+With identity projections, each token mostly matches tokens similar to itself, so the two "the"s find each other. With random projections the weights are blurry and nearly even. Training is what turns them into useful patterns.
+
+---
+
+<Milestone n={4} title="No peeking: the causal mask" />
+
+A text-writing model must not let a token see the tokens after it. Build a mask that's `True` wherever attention is forbidden (above the diagonal), then extend `attention` so masked scores become $-\infty$ before softmax.
+
+```python exercise title="causal_mask(n) and attention(..., mask)" hint="np.triu(np.ones((n, n), dtype=bool), k=1) is True strictly above the diagonal. In attention, if mask is not None: scores = np.where(mask, -np.inf, scores)."
+def causal_mask(n):
+    # an n x n boolean array: True where query i must NOT see key j (j > i)
+    ...
+
+def attention(Q, K, V, mask=None):
+    # same as before, but where mask is True, set the score to -inf before softmax
+    ...
+
+print(causal_mask(4).astype(int))
+```
+
+```python tests
+assert causal_mask(3).tolist() == [[False, True, True], [False, False, True], [False, False, False]], "causal_mask(3) should be True only above the diagonal"
+_o, _w = attention(X, X, X, causal_mask(6))
+assert np.allclose(np.triu(_w, k=1), 0), "with the mask, every weight above the diagonal should be exactly 0"
+assert np.allclose(_w.sum(axis=1), 1), "masked rows should still add up to 1"
+assert np.allclose(_w[0], [1, 0, 0, 0, 0, 0]), "the first token can only see itself, so it gives itself all its attention"
+assert np.allclose(_o[0], X[0]), "so the first token's output is its own value"
+_o2, _w2 = attention(X, X, X)
+assert np.allclose(_w2.sum(axis=1), 1) and not np.allclose(np.triu(_w2, k=1), 0), "without a mask, attention should still see every token"
+```
+
+```python solution
+def causal_mask(n):
+    return np.triu(np.ones((n, n), dtype=bool), k=1)
+
+def attention(Q, K, V, mask=None):
+    scores = Q @ K.T / np.sqrt(K.shape[-1])
+    if mask is not None:
+        scores = np.where(mask, -np.inf, scores)
+    weights = softmax(scores)
+    return weights @ V, weights
+
+print(causal_mask(4).astype(int))
+```
+
+```python run autorun title="Masked self-attention"
+_, w_masked = attention(X @ Wq, X @ Wk, X @ Wv, causal_mask(len(tokens)))
+show_weights(w_masked, "causal mask: no peeking ahead")
+plt.show()
+```
+
+The top-right triangle is empty, and each row now shares its attention among fewer tokens.
+
+---
+
+<Milestone n={5} title="Split into heads" />
+
+Multi-head attention cuts each token's vector into `h` equal slices and gives each head one slice. With `d = 8` and `h = 2`, each head works with 4 numbers per token.
+
+Shapes are the whole game here: split turns `(n, d)` into `(h, n, d // h)`, and combine turns it back.
+
+```python exercise title="split_heads(X, h) and combine_heads(H)" hint="split: X.reshape(n, h, d // h).transpose(1, 0, 2). combine: H.transpose(1, 0, 2).reshape(n, h * d_head)."
+def split_heads(X, h):
+    # (n, d) -> (h, n, d // h). Head 0 gets the first d // h columns, and so on.
+    ...
+
+def combine_heads(H):
+    # (h, n, d_head) -> (n, h * d_head). The exact reverse of split_heads.
+    ...
+
+print(split_heads(np.arange(8).reshape(1, 8), 2))
+```
+
+```python tests
+_H = split_heads(X, 2)
+assert _H.shape == (2, 6, 4), f"split_heads(X, 2) should have shape (2, 6, 4), got {_H.shape}"
+assert np.array_equal(split_heads(np.arange(8).reshape(1, 8), 2), [[[0, 1, 2, 3]], [[4, 5, 6, 7]]]), "head 0 should get columns 0-3 and head 1 columns 4-7"
+assert np.allclose(_H[1], X[:, 4:]), "head 1's slice of every token should be columns 4 to 7"
+assert np.allclose(combine_heads(split_heads(X, 4)), X), "combine_heads should exactly undo split_heads"
+assert combine_heads(np.zeros((4, 6, 2))).shape == (6, 8), "combining 4 heads of size 2 should give (6, 8)"
+```
+
+```python solution
+def split_heads(X, h):
+    n, d = X.shape
+    return X.reshape(n, h, d // h).transpose(1, 0, 2)
+
+def combine_heads(H):
+    h, n, d_head = H.shape
+    return H.transpose(1, 0, 2).reshape(n, h * d_head)
+
+print(split_heads(np.arange(8).reshape(1, 8), 2))
+```
+
+---
+
+<Milestone n={6} title="Multi-head attention" />
+
+Put it all together. Project X into Q, K and V, split each into heads, run attention separately in every head, combine the outputs, and mix them with `Wo`.
+
+```python exercise title="multi_head_attention(X, Wq, Wk, Wv, Wo, h, causal)" hint="Q = split_heads(X @ Wq, h), and the same for K and V. Loop i over range(h): o, w = attention(Q[i], K[i], V[i], mask). Collect them, then return combine_heads(np.array(outputs)) @ Wo, np.array(weights)."
+def multi_head_attention(X, Wq, Wk, Wv, Wo, h, causal=False):
+    # return (output, weights):
+    #   output:  (n, d), the combined heads multiplied by Wo
+    #   weights: (h, n, n), one attention grid per head
+    ...
+
+out, weights = multi_head_attention(X, Wq, Wk, Wv, Wo, h=2)
+print(out.shape, weights.shape)
+```
+
+```python tests
+_o, _w = multi_head_attention(X, Wq, Wk, Wv, Wo, 2)
+assert _o.shape == (6, 8), f"output should be (6, 8), got {_o.shape}"
+assert _w.shape == (2, 6, 6), f"weights should be (heads, n, n) = (2, 6, 6), got {_w.shape}"
+assert np.allclose(_w.sum(axis=-1), 1), "every row of every head should add up to 1"
+_single, _ = attention(X @ Wq, X @ Wk, X @ Wv)
+_o1, _ = multi_head_attention(X, Wq, Wk, Wv, np.eye(d), 1)
+assert np.allclose(_o1, _single), "with 1 head and Wo = identity, you should get plain single-head attention"
+_, _wc = multi_head_attention(X, Wq, Wk, Wv, Wo, 4, causal=True)
+assert _wc.shape == (4, 6, 6) and np.allclose(np.triu(_wc, k=1), 0), "with causal=True, every head should be masked"
+_Hq = split_heads(X @ Wq, 2); _Hk = split_heads(X @ Wk, 2)
+assert np.allclose(_w[1], softmax(_Hq[1] @ _Hk[1].T / np.sqrt(4))), "head 1 should use only its own slice of Q and K, scaled by sqrt(d // h)"
+```
+
+```python solution
+def multi_head_attention(X, Wq, Wk, Wv, Wo, h, causal=False):
+    Q, K, V = split_heads(X @ Wq, h), split_heads(X @ Wk, h), split_heads(X @ Wv, h)
+    mask = causal_mask(len(X)) if causal else None
+    outputs, weights = [], []
+    for i in range(h):
+        o, w = attention(Q[i], K[i], V[i], mask)
+        outputs.append(o)
+        weights.append(w)
+    return combine_heads(np.array(outputs)) @ Wo, np.array(weights)
+
+out, weights = multi_head_attention(X, Wq, Wk, Wv, Wo, h=2)
+print(out.shape, weights.shape)
+```
+
+Each head gets its own grid. Even with random weights, the two heads already disagree about where to look:
+
+```python run autorun title="Two heads, two patterns"
+_, weights = multi_head_attention(X, Wq, Wk, Wv, Wo, h=2, causal=True)
+fig, axes = plt.subplots(1, 2, figsize=(9.6, 4.4))
+for i, ax in enumerate(axes):
+    show_weights(weights[i], f"head {i + 1} (masked)", ax)
+plt.tight_layout()
+plt.show()
+```
+
+---
+
+## You built *attention*
+
+That's the complete attention layer used by GPT-style models, minus the training. The rest of a transformer block is the feed-forward network, layer norm and residual adds, which you met in the last lesson.
+
+<Recap>
+
+- A **stable softmax** subtracts the row maximum, so huge scores can't overflow and $-\infty$ becomes a clean 0.
+- **Scaled dot-product attention** is `softmax(Q @ K.T / sqrt(d_k)) @ V`: one row of weights per query.
+- A **causal mask** sets future scores to $-\infty$ so each token sees only itself and the past.
+- **Multi-head** attention splits the width into slices, runs attention in each, then combines them and mixes with `Wo`.
+
+</Recap>
+
+<Stretch>
+
+- **Design a head.** Build `Wq` and `Wk` by hand so that each token attends to the one before it. Hint: only the position part of `X` tells tokens apart by place.
+- **Batch it.** Rewrite `multi_head_attention` without the Python loop, using `Q @ K.transpose(0, 2, 1)` on the 3-D arrays.
+- **Measure focus.** Compute the entropy of each row, $-\sum_j w_j \log w_j$. Which head is most focused? What's the largest possible entropy for 6 tokens?
+- **Time it.** Make an `X` with 200, 400 and 800 tokens and time `attention`. Does the time grow like $n$ or like $n^2$?
+
+</Stretch>
+
+Next chapter: put a stack of these blocks to work predicting the next token, and you have a large language model.

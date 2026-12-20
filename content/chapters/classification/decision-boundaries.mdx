@@ -1,0 +1,253 @@
+```python setup
+import numpy as np
+import matplotlib.pyplot as plt
+
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+def fit_logreg(X, y, steps=2000, lr=0.5):
+    """Plain gradient descent on log loss. Returns weights and bias."""
+    w = np.zeros(X.shape[1])
+    b = 0.0
+    for _ in range(steps):
+        e = sigmoid(X @ w + b) - y
+        w -= lr * X.T @ e / len(y)
+        b -= lr * e.mean()
+    return w, b
+
+# 80 messages, two features each, labels 0 (real) and 1 (spam)
+_rng = np.random.default_rng(3)
+X = np.vstack([_rng.normal([-0.45, -0.35], 0.28, (40, 2)), _rng.normal([0.45, 0.4], 0.28, (40, 2))])
+y = np.array([0] * 40 + [1] * 40)
+```
+
+## Two features, one *score*
+
+Real classifiers look at more than one thing. Describe each message with two features, say how many suspicious words it has ($x_1$) and how many links ($x_2$), both rescaled so they sit around 0.
+
+The score now adds up both, each with its own weight, plus a bias:
+
+$$
+z = w_1 x_1 + w_2 x_2 + b, \qquad p = \sigma(z)
+$$
+
+Every message is a dot on a 2D map. The model gives every spot on that map a probability. Somewhere on the map, it must switch from "probably real" to "probably spam". That switch-over is the **decision boundary**.
+
+<KeyIdea>
+A classifier paints the whole map. The *decision boundary* is where the paint changes colour.
+</KeyIdea>
+
+---
+
+## Drag the *line*
+
+Below, each dot is a message: class A (real, label 0) or class B (spam, label 1). The legend under the plot shows which colour is which. The background is the model's probability: the deeper the colour, the surer the model is of that class.
+
+Drag the round handle on the line to slide it. Drag the arrow tip to turn the line, or to make the arrow longer or shorter. Try to get every dot onto the background of its own class.
+
+<BoundaryPlayground train={false} />
+
+Three things to notice:
+
+- The **arrow** always points towards the class B side.
+- A **longer arrow** squeezes the fade from A to B into a thinner band. The model becomes more confident, even about dots right next to the line.
+- The **loss** keeps dropping as you get more dots right, and also as you make the model more confident about the dots it already gets right.
+
+---
+
+## Why it's a *straight* line
+
+On the boundary the model is exactly 50/50. That happens when $\sigma(z) = 0.5$, which means $z = 0$:
+
+$$
+w_1 x_1 + w_2 x_2 + b = 0
+$$
+
+Any equation like this, a weighted sum set to zero, draws a straight line. That's why this model, **logistic regression**, can only ever split the map with a straight line. With three features it would split space with a flat plane, and with more features, a flat "hyperplane".
+
+<Quiz
+  question="A model has w₁ = 2, w₂ = 0 and b = −1. Where is its decision boundary?"
+  options={[
+    "The vertical line x₁ = 0.5",
+    "The horizontal line x₂ = 0.5",
+    "The vertical line x₁ = 2",
+    "There isn't one, because w₂ is 0",
+  ]}
+  answer={0}
+  feedback={[
+    null,
+    "w₂ is 0, so x₂ has no effect on the score at all. Moving up or down can't change the answer.",
+    "Set the score to zero: 2·x₁ − 1 = 0, so x₁ = 0.5, not 2.",
+    "w₂ = 0 only means the model ignores x₂. It still switches at 2·x₁ − 1 = 0.",
+  ]}
+  explain="The score is 2·x₁ − 1, which is zero when x₁ = 0.5. Left of that line the model says class A, right of it class B, whatever x₂ is."
+/>
+
+<UnderTheHood title="The weights are an arrow">
+Think of $(w_1, w_2)$ as an arrow, $\mathbf{w}$. The score $z = \mathbf{w} \cdot \mathbf{x} + b$ only changes when you move along that arrow. Moving sideways, perpendicular to it, keeps $z$ the same. So:
+
+- the boundary is perpendicular to $\mathbf{w}$,
+- the score grows by $\lVert \mathbf{w} \rVert$ for every unit you step along the arrow,
+- a point's signed distance from the boundary is $z / \lVert \mathbf{w} \rVert$.
+
+That's why a longer arrow makes the model more confident: the same distance from the line gives a bigger score.
+</UnderTheHood>
+
+<DeepDive title="Separable data and runaway weights">
+If a straight line can separate the classes perfectly, log loss has no minimum. Once every point is on the right side, multiplying $\mathbf{w}$ and $b$ by 2 keeps the same line but pushes every probability closer to 0 or 1, which always lowers the loss. Gradient descent keeps growing the weights forever.
+
+In practice you add **L2 regularisation**, a penalty $\lambda \lVert \mathbf{w} \rVert^2$, which stops the growth and picks one finite answer. Without it, the direction of $\mathbf{w}$ still converges: plain gradient descent on separable data heads towards the **maximum-margin** separator, the same line a hard-margin support vector machine would pick (Soudry et al., 2018, "The implicit bias of gradient descent on separable data").
+</DeepDive>
+
+---
+
+## Let gradient descent *find it*
+
+You don't have to place the line by hand. Gradient descent on the log loss does it, and the update has a lovely shape. For each dot, compute its error $p - y$. Then
+
+$$
+\frac{\partial L}{\partial \mathbf{w}} = \text{average of } (p - y)\,\mathbf{x}, \qquad \frac{\partial L}{\partial b} = \text{average of } (p - y)
+$$
+
+Dots the model already gets right, with confidence, have error near 0 and barely matter. Dots on the wrong side have a big error and pull the line towards fixing them. Press **Train** and watch the small arrow at the tip: it shows which way the gradient is pushing the weights.
+
+<BoundaryPlayground />
+
+Now write that gradient yourself. `X` holds 80 messages as rows of two features, and `y` holds their labels.
+
+```python exercise title="gradient(X, y, w, b)" hint="p = sigmoid(X @ w + b) gives every message's probability at once. The error is p - y. Then dw = X.T @ error / len(y) and db = error.mean()."
+def gradient(X, y, w, b):
+    # X: (n, 2) features, y: (n,) labels 0 or 1
+    # w: (2,) weights, b: a number
+    # return (dw, db): the slope of the mean log loss
+    ...
+```
+
+```python tests
+_w = np.array([0.5, -1.0])
+_b = 0.2
+_dw, _db = gradient(X, y, _w, _b)
+assert np.shape(_dw) == (2,), "dw should hold one slope per weight, shape (2,)"
+
+def _loss(w, b):
+    p = sigmoid(X @ w + b)
+    return -np.mean(y * np.log(p) + (1 - y) * np.log(1 - p))
+
+_e = 1e-6
+_num = np.array([(_loss(_w + _e * np.eye(2)[i], _b) - _loss(_w - _e * np.eye(2)[i], _b)) / (2 * _e) for i in range(2)])
+assert np.allclose(_dw, _num, atol=1e-5), f"dw should be about {_num.round(4)}, got {np.round(_dw, 4)}. Did you average over all messages?"
+_numb = (_loss(_w, _b + _e) - _loss(_w, _b - _e)) / (2 * _e)
+assert abs(_db - _numb) < 1e-5, f"db should be about {_numb:.4f}, the mean of (p - y)"
+```
+
+```python solution
+def gradient(X, y, w, b):
+    error = sigmoid(X @ w + b) - y
+    return X.T @ error / len(y), error.mean()
+```
+
+The tests compare your answer with a slope measured the slow way: nudge each weight a tiny bit and see how much the loss moves. Now use it to train.
+
+```python run title="Train logistic regression"
+w = np.zeros(2)
+b = 0.0
+for step in range(501):
+    dw, db = gradient(X, y, w, b)
+    if step % 100 == 0:
+        p = sigmoid(X @ w + b)
+        loss = -np.mean(y * np.log(p) + (1 - y) * np.log(1 - p))
+        print(f"step {step:>3}  loss {loss:.3f}  accuracy {np.mean((p > 0.5) == y):.0%}")
+    w -= 1.0 * dw
+    b -= 1.0 * db
+print("weights:", w.round(2), " bias:", round(b, 2))
+```
+
+All 80 right within 100 steps. After that the loss keeps falling, because the weights keep growing and the model keeps getting more confident.
+
+---
+
+## When a line *isn't enough*
+
+Switch the data below to **Ring** and press **Train**. Then try **XOR**.
+
+<BoundaryPlayground dataset="circles" datasets />
+
+The best straight line only gets about two dots in three right. No line can put a disc on one side and the ring around it on the other.
+
+One fix is to give the model a better feature. Add $x_1^2 + x_2^2$, the squared distance from the centre. Now "inside" and "outside" differ in one number, and a straight cut on that number is a circle on the map.
+
+```python run autorun title="Same model, one extra feature"
+rng = np.random.default_rng(5)
+m = 200
+inner = np.arange(m) % 2 == 0
+r = np.where(inner, rng.uniform(0, 0.4, m), rng.uniform(0.6, 0.9, m))
+a = rng.uniform(0, 2 * np.pi, m)
+R = np.column_stack([r * np.cos(a), r * np.sin(a)]) + rng.normal(0, 0.05, (m, 2))
+yr = (~inner).astype(float)
+
+w, b = fit_logreg(R, yr)
+print(f"features x1, x2:            {np.mean((sigmoid(R @ w + b) > 0.5) == yr):.0%} right")
+
+R3 = np.column_stack([R, (R ** 2).sum(axis=1)])   # add x1² + x2²
+w3, b3 = fit_logreg(R3, yr, steps=3000, lr=1.0)
+print(f"features x1, x2, x1²+x2²:   {np.mean((sigmoid(R3 @ w3 + b3) > 0.5) == yr):.0%} right")
+
+g = np.linspace(-1.1, 1.1, 200)
+gx, gy = np.meshgrid(g, g)
+z = w3[0] * gx + w3[1] * gy + w3[2] * (gx ** 2 + gy ** 2) + b3
+plt.contourf(gx, gy, z, levels=[-1e9, 0, 1e9], colors=["C0", "C1"], alpha=0.12)
+plt.contour(gx, gy, z, levels=[0], colors="C2", linewidths=2)
+plt.scatter(R[:, 0], R[:, 1], c=np.where(yr == 1, "C1", "C0"), s=14)
+plt.gca().set_aspect("equal")
+plt.title("A straight cut in 3 features is a circle in 2")
+plt.show()
+```
+
+From 63% to 100%, with the same algorithm. The boundary is still a flat cut, but in a space with a third feature. Seen from above, that cut is a circle.
+
+<Callout kind="note" title="Who picks the features?">
+Here, you did: you knew a ring needs "distance from the centre". For photos, sound or text, nobody knows the right features to hand-craft. Neural networks, two chapters from now, learn their own features from the data. That's most of their power.
+</Callout>
+
+<DeepDive title="More than two classes">
+For $K$ classes, give each class its own weight vector and score $z_k = \mathbf{w}_k \cdot \mathbf{x} + b_k$, then turn scores into probabilities with the **softmax**:
+
+$$
+p_k = \frac{e^{z_k}}{\sum_{j=1}^{K} e^{z_j}}
+$$
+
+The loss is $-\log p_{\text{true class}}$, the multi-class cross-entropy, and the gradient for $\mathbf{w}_k$ is again "error times input": $(p_k - [k = y])\,\mathbf{x}$. The boundary between any two classes, where $z_j = z_k$, is still a straight line, so the map gets carved into convex pieces. This is **multinomial logistic regression**, and it's exactly the last layer of most image classifiers and every language model.
+</DeepDive>
+
+---
+
+## Check your *understanding*
+
+<Quiz
+  question="Logistic regression gets 63% on the ring data using x₁ and x₂. Which change helps most?"
+  options={[
+    "Train for ten times as many steps",
+    "Use a bigger learning rate",
+    "Add the feature x₁² + x₂²",
+    "Collect twice as much ring data",
+  ]}
+  answer={2}
+  feedback={[
+    "More steps only find the best straight line more precisely. The best straight line is still bad.",
+    "A bigger step size changes how fast you reach the best line, not how good that line is.",
+    null,
+    "More data of the same shape doesn't help a model that can only draw straight lines.",
+  ]}
+  explain="The problem isn't training, it's the model's shape. With x₁² + x₂² as an extra input, a straight cut becomes a circle on the map, and the ring is solved."
+/>
+
+<Recap>
+
+- With two features, the score is $w_1 x_1 + w_2 x_2 + b$ and the **decision boundary** is where it equals zero: a straight line.
+- The weights form an arrow perpendicular to the boundary. A longer arrow means a more confident model.
+- Gradient descent on log loss moves the line using "error times input", averaged over the data.
+- A straight line can't separate a ring or XOR. Adding the right feature can, but someone has to know which feature to add.
+
+</Recap>
+
+Next: a model that gives a probability still has to make a call. Where you put the cut-off changes everything.

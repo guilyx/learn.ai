@@ -1,0 +1,362 @@
+## Project: a *spam filter*
+
+<Brief
+  goal="Train a logistic regression spam filter from scratch and choose a sensible threshold."
+  time="25 min"
+  skills={["Bag of words", "Sigmoid", "Log loss", "Gradient descent", "Precision & recall"]}
+>
+
+You have 400 short text messages, each labelled spam or not. Turn the words into numbers, train a logistic regression model with gradient descent, then decide how suspicious a message must be before it goes to the spam folder. NumPy only.
+
+</Brief>
+
+The code cells share memory, like a notebook. Run them in order.
+
+```python setup
+import random, re
+import numpy as np
+import matplotlib.pyplot as plt
+
+_r = random.Random(42)
+_FILL = {
+    "prize": ["iphone", "holiday", "gift card", "laptop", "cruise"],
+    "link": ["bit.ly/x9q", "win-now.co", "dhl-track.co", "secure-login.io"],
+    "pct": ["50%", "70%", "90%"],
+    "day": ["today", "tomorrow", "on friday", "this weekend"],
+    "time": ["3pm", "noon", "6:30"],
+    "doc": ["slides", "report", "photos", "address"],
+    "thing": ["printer", "sofa", "bike", "kettle"],
+    "name": ["sam", "alex", "jo", "priya"],
+}
+_SPAM = [
+    "congratulations you have won a {prize} click {link} to claim",
+    "free {prize} for you today only reply yes to claim",
+    "urgent your account is locked verify now at {link}",
+    "you have been selected for a cash reward claim now",
+    "limited offer {pct} off everything click {link}",
+    "win a {prize} text win to 80085 now",
+    "your parcel is waiting pay the fee at {link}",
+    "final notice claim your free {prize} before midnight",
+    "hot deal cheap {thing} buy now free delivery",
+    "free entry to win a {prize} reply win now",
+    "you won cash call now to claim your prize",
+    "hi {name} it has been ages call me now on this number",
+    "thanks for your order view your receipt at {link}",
+    "your bank account needs attention reply today",
+]
+_HAM = [
+    "are you free for lunch {day}",
+    "running late see you at {time}",
+    "can you send me the {doc} before the meeting",
+    "thanks for dinner last night it was lovely",
+    "we won the match {day} what a game",
+    "meeting moved to {time} same room",
+    "did you get the {doc} i sent",
+    "happy birthday {name} hope you have a great day",
+    "the {thing} is on offer at the shop {day} if you need one",
+    "call me when you get home",
+    "free tickets from work for the gig {day} want one",
+    "did you claim your expenses for the trip",
+    "click the link i sent for the {doc}",
+    "you won the office quiz well done {name}",
+    "call now if you want the last ticket for {day}",
+]
+_GREY = [
+    "new offer at the {thing} shop this weekend",
+    "reminder your {doc} is ready to collect",
+    "you have a new message from {name}",
+    "your free trial ends today",
+]
+_EXTRA = ["now", "today", "please", "thanks", "you", "free", "call", "ok", "x"]
+
+def _make(t):
+    s = re.sub(r"\{(\w+)\}", lambda m: _r.choice(_FILL[m.group(1)]), t)
+    if _r.random() < 0.3:
+        s += " " + _r.choice(_EXTRA)
+    return s
+
+_messages = []
+for _i in range(400):
+    _spam = _r.random() < 0.35
+    _pool = _GREY if _r.random() < 0.15 else (_SPAM if _spam else _HAM)
+    _messages.append((_make(_r.choice(_pool)), int(_spam)))
+train_msgs, test_msgs = _messages[:300], _messages[300:]
+
+VOCAB = ["free", "win", "won", "claim", "prize", "cash", "now", "click", "offer", "urgent",
+         "call", "today", "reply", "verify", "account", "deal", "your", "you",
+         "thanks", "meeting", "lunch", "see", "tomorrow", "home"]
+
+def words(text):
+    """Lower-case a message and split it into words (letters only)."""
+    return re.findall(r"[a-z]+", text.lower())
+```
+
+---
+
+<Milestone n={1} title="Meet the messages" />
+
+`train_msgs` and `test_msgs` are lists of `(text, label)` pairs, where label 1 means spam. The model learns from the 300 training messages. The 100 test messages stay hidden until the end.
+
+```python run title="Peek at the inbox"
+print(len(train_msgs), "training messages,", len(test_msgs), "test messages")
+print(f"{sum(l for _, l in train_msgs) / len(train_msgs):.0%} of training messages are spam\n")
+for text, label in train_msgs[:8]:
+    print("SPAM " if label else "     ", text)
+```
+
+Some messages are hard even for a person. "Your free trial ends today" could be a scam or a real reminder. In this inbox, messages like that turn out to be spam about a third of the time, so no filter can get them all right.
+
+---
+
+<Milestone n={2} title="Turn words into numbers" />
+
+A model needs numbers. The simplest trick is a **bag of words**: pick a vocabulary, then describe each message by how many times each vocabulary word appears. Word order is thrown away, hence "bag".
+
+`VOCAB` holds 24 words. `words(text)` splits a message into lower-case words for you.
+
+```python exercise title="featurise(text)" hint="ws = words(text), then build a list with ws.count(v) for every v in VOCAB, and wrap it in np.array(..., dtype=float)."
+def featurise(text):
+    # return a NumPy array of length len(VOCAB):
+    # how many times each vocabulary word appears in the text
+    ...
+```
+
+```python tests
+_f = featurise("Free FREE prize, claim now!")
+assert isinstance(_f, np.ndarray), "return a NumPy array"
+assert _f.shape == (len(VOCAB),), f"the array should have {len(VOCAB)} entries, one per vocabulary word"
+assert _f[VOCAB.index("free")] == 2, "'free' appears twice (case shouldn't matter)"
+assert _f[VOCAB.index("claim")] == 1 and _f[VOCAB.index("now")] == 1, "count 'claim' and 'now' once each"
+assert _f.sum() == 5, "five vocabulary words in total: free, free, prize, claim, now"
+assert featurise("hello there").sum() == 0, "a message with no vocabulary words should be all zeros"
+```
+
+```python solution
+def featurise(text):
+    ws = words(text)
+    return np.array([ws.count(v) for v in VOCAB], dtype=float)
+```
+
+Now turn every message into a row of a matrix.
+
+```python run title="Build X and y"
+X_train = np.array([featurise(t) for t, _ in train_msgs])
+y_train = np.array([l for _, l in train_msgs])
+X_test = np.array([featurise(t) for t, _ in test_msgs])
+y_test = np.array([l for _, l in test_msgs])
+
+print("X_train shape:", X_train.shape)
+print(train_msgs[0][0])
+print({w: int(c) for w, c in zip(VOCAB, X_train[0]) if c})
+```
+
+Each message is now a point in 24-dimensional space, one axis per word.
+
+---
+
+<Milestone n={3} title="Turn scores into probabilities" />
+
+Logistic regression gives every word a weight. A message's score is the sum of its word counts times their weights, plus a bias. The sigmoid turns that score into a probability of spam:
+
+$$
+p = \sigma(X w + b), \qquad \sigma(z) = \frac{1}{1 + e^{-z}}
+$$
+
+`X @ w` computes the score of every message at once.
+
+```python exercise title="sigmoid(z) and predict_proba(X, w, b)" hint="sigmoid is 1 / (1 + np.exp(-z)). predict_proba returns sigmoid(X @ w + b)."
+def sigmoid(z):
+    ...
+
+def predict_proba(X, w, b):
+    # X: (n, d) features, w: (d,) weights, b: a number
+    # return an array of n probabilities of spam
+    ...
+```
+
+```python tests
+assert abs(sigmoid(0) - 0.5) < 1e-12, "sigmoid(0) should be exactly 0.5"
+assert abs(sigmoid(2) - 0.8808) < 1e-4, "sigmoid(2) should be about 0.8808"
+assert np.allclose(sigmoid(np.array([-1.0, 0.0, 1.0])), [0.2689, 0.5, 0.7311], atol=1e-4), "sigmoid should work on whole arrays"
+_p = predict_proba(X_train, np.zeros(len(VOCAB)), 0.0)
+assert _p.shape == (len(X_train),), "predict_proba should return one probability per message"
+assert np.allclose(_p, 0.5), "with all weights and the bias at 0, every probability should be 0.5"
+_w = np.zeros(len(VOCAB)); _w[VOCAB.index("claim")] = 3.0
+assert abs(predict_proba(np.array([featurise("claim it")]), _w, -1.0)[0] - sigmoid(2.0)) < 1e-9, "one 'claim' with weight 3 and bias −1 gives a score of 2"
+```
+
+```python solution
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+def predict_proba(X, w, b):
+    return sigmoid(X @ w + b)
+```
+
+---
+
+<Milestone n={4} title="Measure how wrong it is" />
+
+Training needs a single number to shrink: the mean **log loss** over all messages.
+
+$$
+L = -\frac{1}{n}\sum_{i=1}^{n} \Big( y_i \log p_i + (1 - y_i) \log (1 - p_i) \Big)
+$$
+
+`np.log(0)` is minus infinity, so clip the probabilities into $[10^{-12},\ 1 - 10^{-12}]$ first.
+
+```python exercise title="log_loss(y, p)" hint="p = np.clip(p, 1e-12, 1 - 1e-12), then return -np.mean(y * np.log(p) + (1 - y) * np.log(1 - p))."
+def log_loss(y, p):
+    # y: array of 0/1 labels, p: array of predicted probabilities
+    ...
+```
+
+```python tests
+assert abs(log_loss(np.array([1, 0]), np.array([0.5, 0.5])) - np.log(2)) < 1e-9, "guessing 0.5 for everything should give log(2) ≈ 0.693"
+assert log_loss(np.array([1, 0]), np.array([1.0, 0.0])) < 1e-9, "perfect, certain predictions should give a loss of about 0"
+assert abs(log_loss(np.array([1]), np.array([0.1])) - (-np.log(0.1))) < 1e-9, "true spam predicted at 0.1 should cost −log(0.1) ≈ 2.30"
+assert np.isfinite(log_loss(np.array([1]), np.array([0.0]))), "clip p so a certain mistake gives a big but finite loss"
+```
+
+```python solution
+def log_loss(y, p):
+    p = np.clip(p, 1e-12, 1 - 1e-12)
+    return -np.mean(y * np.log(p) + (1 - y) * np.log(1 - p))
+```
+
+---
+
+<Milestone n={5} title="Train it" />
+
+Start with every weight at 0. Then repeat: predict, measure the loss, and step downhill. For log loss with a sigmoid, the gradient is "error times input", averaged:
+
+$$
+\frac{\partial L}{\partial w} = \frac{1}{n} X^\top (p - y), \qquad \frac{\partial L}{\partial b} = \frac{1}{n}\sum_i (p_i - y_i)
+$$
+
+```python exercise title="train(X, y, lr, epochs)" hint="Inside the loop: p = predict_proba(X, w, b); append log_loss(y, p); error = p - y; w -= lr * X.T @ error / len(y); b -= lr * error.mean()."
+def train(X, y, lr=0.5, epochs=500):
+    w = np.zeros(X.shape[1])
+    b = 0.0
+    losses = []
+    for epoch in range(epochs):
+        # 1. predict  2. record the loss  3. compute the gradient  4. step
+        ...
+    return w, b, losses
+```
+
+```python tests
+_w, _b, _l = train(X_train, y_train, lr=0.5, epochs=500)
+assert len(_l) == 500, "record one loss per epoch"
+assert abs(_l[0] - np.log(2)) < 1e-6, "the first loss (all weights 0) should be log(2) ≈ 0.693. Record it before you step."
+assert _l[-1] < _l[0], "the loss should go down"
+assert _l[-1] < 0.3, f"after 500 epochs the loss should be below 0.3, got {_l[-1]:.3f}"
+_acc = np.mean((predict_proba(X_train, _w, _b) > 0.5) == y_train)
+assert _acc > 0.9, f"training accuracy should be above 90%, got {_acc:.0%}"
+```
+
+```python solution
+def train(X, y, lr=0.5, epochs=500):
+    w = np.zeros(X.shape[1])
+    b = 0.0
+    losses = []
+    for epoch in range(epochs):
+        p = predict_proba(X, w, b)
+        losses.append(log_loss(y, p))
+        error = p - y
+        w -= lr * X.T @ error / len(y)
+        b -= lr * error.mean()
+    return w, b, losses
+```
+
+```python run autorun title="Train, then look inside"
+w, b, losses = train(X_train, y_train)
+plt.plot(losses)
+plt.xlabel("epoch")
+plt.ylabel("log loss")
+plt.title("Training loss")
+plt.show()
+
+order = np.argsort(w)
+print("most spammy: ", ", ".join(f"{VOCAB[i]} ({w[i]:+.1f})" for i in order[::-1][:5]))
+print("least spammy:", ", ".join(f"{VOCAB[i]} ({w[i]:+.1f})" for i in order[:5]))
+```
+
+The weights are readable. "reply", "now" and "claim" push towards spam. "you", "meeting" and "tomorrow" push away from it. Some are surprising: here "you" is the most trustworthy word of all, because in this inbox friends write "you" while scammers write "your".
+
+<UnderTheHood title="Why the weights mean something">
+Each weight is the change in the log-odds of spam for one extra occurrence of its word, with the other words held fixed. A weight of +2.3 multiplies the odds of spam by $e^{2.3} \approx 10$. That readability is why logistic regression is still everywhere in medicine, finance and advertising: you can explain the model.
+</UnderTheHood>
+
+---
+
+<Milestone n={6} title="Choose a threshold" />
+
+Now the honest test: 100 messages the model has never seen. First count the four kinds of outcome at a given threshold.
+
+```python exercise title="confusion(y, p, threshold)" hint="flag = p >= threshold. Then tp = np.sum(flag & (y == 1)), fp = np.sum(flag & (y == 0)), and so on. Return plain ints."
+def confusion(y, p, threshold):
+    # return (tp, fp, fn, tn) as ints
+    ...
+```
+
+```python tests
+_y = np.array([1, 1, 0, 0, 1])
+_p = np.array([0.9, 0.4, 0.6, 0.1, 0.5])
+assert tuple(confusion(_y, _p, 0.5)) == (2, 1, 1, 1), "at 0.5: caught 2 (0.9 and 0.5), 1 false alarm (0.6), 1 missed (0.4), 1 let through (0.1)"
+assert tuple(confusion(_y, _p, 0.95)) == (0, 0, 3, 2), "at 0.95 nothing is flagged: 3 missed, 2 let through"
+assert sum(confusion(y_test, predict_proba(X_test, w, b), 0.5)) == len(y_test), "the four counts should add up to the number of messages"
+```
+
+```python solution
+def confusion(y, p, threshold):
+    flag = p >= threshold
+    tp = int(np.sum(flag & (y == 1)))
+    fp = int(np.sum(flag & (y == 0)))
+    fn = int(np.sum(~flag & (y == 1)))
+    tn = int(np.sum(~flag & (y == 0)))
+    return tp, fp, fn, tn
+```
+
+```python run title="Precision and recall on the test set"
+p_test = predict_proba(X_test, w, b)
+print(f"{int(y_test.sum())} of {len(y_test)} test messages are spam\n")
+print("threshold  caught  false alarms  missed  precision  recall")
+for t in [0.3, 0.5, 0.7, 0.83, 0.9]:
+    tp, fp, fn, tn = confusion(y_test, p_test, t)
+    print(f"   {t:<6}    {tp:>3}       {fp:>3}        {fn:>3}      {tp / max(tp + fp, 1):.2f}     {tp / (tp + fn):.2f}")
+```
+
+At 0.5 the filter catches 28 of the 34 spam messages, with 3 false alarms. Is that the right trade?
+
+Say losing a real message is 5 times worse than seeing a spam one. The rule from the last lesson gives a threshold of $5 / (5 + 1) \approx 0.83$. You choose it from the costs, before looking at any test results, so the test set stays an honest exam. At 0.83 the filter wrongly flags only 2 real messages, but lets 14 spam through. That's the price of caution with a model this simple.
+
+<Callout kind="warn" title="Don't tune on the test set">
+If you tried every threshold and kept whichever looked best on these 100 messages, the test score would flatter you. In a real project, hold back a third set, a **validation set**, for choices like this, and use the test set once at the very end.
+</Callout>
+
+---
+
+## You built a *spam filter*
+
+From raw text to a working, tunable filter, with nothing but NumPy.
+
+<Recap>
+
+- `featurise` turned text into a **bag-of-words** vector.
+- `predict_proba` is logistic regression: a weighted sum of word counts, squashed by a sigmoid.
+- `train` minimised **log loss** with gradient descent, using the gradient $X^\top(p - y)/n$.
+- `confusion` and a cost-based **threshold** turned probabilities into decisions you can defend.
+
+</Recap>
+
+<Stretch>
+
+- **Bigger vocabulary.** Build `VOCAB` from every word that appears at least 3 times in `train_msgs`. Does test accuracy go up? Watch for overfitting.
+- **Regularise.** Add `lam * w` to the gradient for `w` (L2 regularisation). Try `lam` = 0.01 and 0.1 and compare the weights.
+- **Two-word features.** Add pairs like "call now" or "claim your" as extra features. They keep a little of the word order that a bag of words throws away.
+- **Calibration check.** Group test messages by predicted probability (0–0.2, 0.2–0.4, …) and compare each group's average prediction with its real share of spam.
+
+</Stretch>
+
+Next chapter: a logistic regression model is a single artificial neuron. Stack many of them and you get a neural network.
