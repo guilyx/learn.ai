@@ -132,7 +132,7 @@ The first two neurons form a **hidden layer**: their outputs aren't the answer, 
 <DeepDive title="The perceptron and the XOR winter">
 Frank Rosenblatt's **perceptron** (1958) was a single step neuron with a learning rule: when it gets an example wrong, add the input to the weights (or subtract it), $\mathbf{w} \leftarrow \mathbf{w} + \eta\,(y - \hat{y})\,\mathbf{x}$. The **perceptron convergence theorem** guarantees that if a separating line exists, this rule finds one in a finite number of updates.
 
-In 1969 Marvin Minsky and Seymour Papert's book *Perceptrons* proved that single-layer perceptrons can't compute functions like XOR, or tell whether a shape is connected. It was already known that multi-layer networks could represent XOR, as you saw above. The real problem was that nobody had a practical way to *train* the hidden weights, since the step function's slope is zero everywhere. Funding and interest faded for over a decade. The fix was smooth activations plus **backpropagation**, popularised by Rumelhart, Hinton and Williams in 1986. That's chapter 6.
+In 1969 Marvin Minsky and Seymour Papert's book *Perceptrons* proved that single-layer perceptrons can't compute functions like XOR, or tell whether a shape is connected. It was already known that multi-layer networks could represent XOR, as you saw above. The real problem was that nobody had a practical way to *train* the hidden weights, since the step function's slope is zero everywhere. Funding and interest faded for over a decade. The fix was smooth activations plus **backpropagation**, popularised by Rumelhart, Hinton and Williams in 1986. That's chapter 8.
 </DeepDive>
 
 <Recap>

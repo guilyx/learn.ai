@@ -15,6 +15,12 @@ import { viz as ch07 } from "@/components/viz/vision";
 import { viz as ch08 } from "@/components/viz/embeddings";
 import { viz as ch09 } from "@/components/viz/attention";
 import { viz as ch10 } from "@/components/viz/language-models";
+import { viz as trees } from "@/components/viz/trees";
+import { viz as unsupervised } from "@/components/viz/unsupervised";
+import { viz as cnn } from "@/components/viz/cnn";
+import { viz as graphs } from "@/components/viz/graphs";
+import { viz as rl } from "@/components/viz/reinforcement-learning";
+import { viz as deepRl } from "@/components/viz/deep-rl";
 
 /** Everything a lesson's MDX can use by name. */
 export const mdxComponents = {
@@ -45,4 +51,10 @@ export const mdxComponents = {
   ...ch08,
   ...ch09,
   ...ch10,
+  ...trees,
+  ...unsupervised,
+  ...cnn,
+  ...graphs,
+  ...rl,
+  ...deepRl,
 } as unknown as MDXComponents;

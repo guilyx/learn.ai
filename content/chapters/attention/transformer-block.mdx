@@ -118,7 +118,7 @@ $$
 x \leftarrow x + \text{Attention}(x), \qquad x \leftarrow x + \text{FeedForward}(x)
 $$
 
-These are **residual connections**. Each part only has to learn a small correction, and a token's original information flows straight up the lane. In training they matter even more: the gradient (chapter 6) flows straight back down the highway too, so even the bottom block of a deep stack keeps learning.
+These are **residual connections**. Each part only has to learn a small correction, and a token's original information flows straight up the lane. In training they matter even more: the gradient (chapter 8) flows straight back down the highway too, so even the bottom block of a deep stack keeps learning.
 
 Before each part, **layer norm** rescales each token's vector so its numbers have an average of 0 and a spread of 1. Without it, the numbers drift bigger or smaller as they pass through dozens of blocks.
 
@@ -160,7 +160,7 @@ Real layer norm also has a learned scale $\gamma$ and shift $\beta$ for each dim
 
 ## Feed-forward: each token *thinks alone*
 
-After attention has gathered context, the **feed-forward network** processes it. It's the small neural network from chapter 5, applied to every token separately with the same weights: widen the vector to 4× its size, apply a bend (GELU, a smooth cousin of ReLU), and shrink it back.
+After attention has gathered context, the **feed-forward network** processes it. It's the small neural network from chapter 7, applied to every token separately with the same weights: widen the vector to 4× its size, apply a bend (GELU, a smooth cousin of ReLU), and shrink it back.
 
 Attention moves information **between** tokens. The feed-forward network works on what each token now holds. Research suggests much of a model's stored knowledge lives in these layers.
 

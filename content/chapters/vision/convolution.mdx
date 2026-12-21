@@ -104,7 +104,7 @@ Here's the same tool, starting with a blur on a noisy square. Switch kernels and
 <UnderTheHood title="Where kernels come from">
 In this lesson people chose the kernels. Edge detectors like these were hand-designed long before deep learning (Sobel's, from 1968, is in the project).
 
-In a convolutional neural network, nobody chooses them. Each kernel's 9 numbers are weights like any other, set randomly at the start and trained with backpropagation. Each output pixel is a sum of weight × pixel, so its gradient for a weight is the pixel under it, and because the kernel is used at every position, those contributions add up, exactly like the `+=` from chapter 6. Trained networks reliably end up with edge-like kernels in their first layer anyway.
+In a convolutional neural network, nobody chooses them. Each kernel's 9 numbers are weights like any other, set randomly at the start and trained with backpropagation. Each output pixel is a sum of weight × pixel, so its gradient for a weight is the pixel under it, and because the kernel is used at every position, those contributions add up, exactly like the `+=` from chapter 8. Trained networks reliably end up with edge-like kernels in their first layer anyway.
 </UnderTheHood>
 
 ---

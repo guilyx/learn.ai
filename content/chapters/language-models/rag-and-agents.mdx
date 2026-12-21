@@ -104,7 +104,7 @@ A few things to try:
 - **"What is the wifi password?"** Nothing matches. An honest system should say it doesn't know.
 
 <UnderTheHood title="How the scoring works">
-Each passage becomes a vector with one number per word in the library: how often the word appears, weighted so rare words count more (**TF-IDF**). The question becomes a vector the same way. The score is the cosine similarity between the two, exactly as in chapter 8.
+Each passage becomes a vector with one number per word in the library: how often the word appears, weighted so rare words count more (**TF-IDF**). The question becomes a vector the same way. The score is the cosine similarity between the two, exactly as in chapter 14.
 
 Real systems usually embed passages with a neural **embedding model** instead, so "kids" lands near "children". The vectors live in a **vector database** that can find the nearest ones among millions quickly. Many systems combine keyword and embedding search ("hybrid search") and then re-score the best candidates with a more careful model (a **reranker**).
 </UnderTheHood>
