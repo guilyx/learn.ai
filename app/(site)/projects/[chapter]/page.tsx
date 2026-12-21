@@ -5,6 +5,8 @@ import { requireUserPage } from "@/lib/auth/session";
 import { exerciseHistory, getSubmission, projectOf } from "@/lib/projects";
 import { projectMilestones } from "@/lib/mdx/cells";
 import { ProjectWorkspace } from "@/components/projects/ProjectWorkspace";
+import { OUTCOMES } from "@/components/showcase/outcomes";
+import { OutcomePanel } from "@/components/showcase/OutcomePanel";
 
 export const dynamic = "force-dynamic";
 type Props = { params: Promise<{ chapter: string }> };
@@ -22,6 +24,7 @@ export default async function ProjectPage({ params }: Props) {
   const [spec, submission, history] = await Promise.all([projectMilestones(chapter), getSubmission(user.id, chapter), exerciseHistory(user.id, [project.lessonId])]);
   if (!spec) notFound();
   const words = project.title.split(" ");
+  const outcome = OUTCOMES[chapter];
   return (
     <div className="mx-auto max-w-6xl px-5 pt-12 sm:px-8 sm:pt-16">
       <Link href="/projects" className="text-sm text-ink-3 hover:text-ink">
@@ -56,6 +59,11 @@ export default async function ProjectPage({ params }: Props) {
             : null
         }
       />
+      {outcome && (
+        <div className="mt-12">
+          <OutcomePanel chapter={chapter} project={project.title} outcome={outcome} eyebrow="The finished version" />
+        </div>
+      )}
     </div>
   );
 }

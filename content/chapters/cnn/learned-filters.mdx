@@ -1,0 +1,242 @@
+```python setup
+import numpy as np
+import matplotlib.pyplot as plt
+
+def conv2d(img, kernel):
+    """Valid convolution (cross-correlation), stride 1, as in chapter 9."""
+    k = kernel.shape[0]
+    h, w = img.shape[0] - k + 1, img.shape[1] - k + 1
+    out = np.zeros((h, w))
+    for i in range(k):
+        for j in range(k):
+            out += kernel[i, j] * img[i:i + h, j:j + w]
+    return out
+
+def bar_images(n, rng):
+    """n images, 8 × 8, each with one short bar: vertical (label 1) or horizontal (label 0)."""
+    X = rng.uniform(0, 0.2, (n, 8, 8))
+    y = rng.integers(0, 2, n)
+    for k in range(n):
+        L = rng.integers(3, 6)
+        along, across = rng.integers(1, 8 - L), rng.integers(2, 6)
+        if y[k]:
+            X[k, along:along + L, across] = rng.uniform(0.75, 1, L)
+        else:
+            X[k, across, along:along + L] = rng.uniform(0.75, 1, L)
+    return X, y
+
+def predict(K, b, c, x):
+    """Probability that x holds a vertical bar: the filter's strongest response, squashed."""
+    z = conv2d(x, K) + b
+    return 1 / (1 + np.exp(-(2 * max(z.max(), 0) + c)))
+```
+
+## The kernel becomes a *parameter*
+
+In chapter 9 you chose the kernels. −1s on the left and +1s on the right found vertical edges; 1/9 everywhere made a blur. That works when you know what to look for. For handwriting, faces or X-rays, nobody can write down the right nine numbers.
+
+So stop choosing them. A convolutional layer treats each kernel's numbers as **weights**, like the weights of the neurons in chapter 7. They start random. Training nudges them with gradients from backpropagation (chapter 8) until the kernel picks out whatever helps the network get its answers right.
+
+The convolution itself doesn't change: slide, multiply, add. Only who picks the numbers changes. A kernel whose numbers are learned is usually called a **filter**, and that's the word this chapter uses.
+
+<KeyIdea>
+In a convolutional network, a filter's numbers are *weights*. Nobody designs them. Gradient descent finds them.
+</KeyIdea>
+
+<Analogy title="A mixing desk with no labels">
+Someone hands you a mixing desk with nine unlabelled sliders and asks you to make the singer clearer. You can't read a manual, but every time you move a slider you can hear whether it got better. Move each one a little in the direction that helps, again and again, and you end up with a good mix without ever being told what each slider does.
+</Analogy>
+
+---
+
+## Watch a filter *learn*
+
+Here's a small task. Each image is 8 × 8 and holds one short bar, either vertical or horizontal, somewhere in the middle. The network must say which.
+
+It has one 3 × 3 filter. To answer, it slides the filter over the image, applies ReLU, and takes the **strongest response anywhere**. A big response means "vertical". The 9 weights start random.
+
+<CnnFilterTrainer />
+
+Press **Train** and watch the 9 weights. For the first few dozen steps the network guesses. Then a pattern appears: a column of positive weights (magenta) with negative weights on either side. That's a vertical-bar detector, and nobody drew it.
+
+Then press **New start**. A different random start sometimes puts the positive column on the left or right edge of the filter instead. It's a different filter that does the same job.
+
+<UnderTheHood title="The whole model, in numbers">
+For an image $x$ the filter makes a 6 × 6 feature map $z = \text{conv}(x, K) + b$. The network keeps the largest value after ReLU, $m = \max(0, \max_{r,c} z_{r,c})$, and turns it into a probability with the sigmoid from chapter 4: $p = \sigma(2m + c)$. The loss is log loss. Each step uses a batch of 8 images and a learning rate of 0.05.
+
+That's 11 numbers in total: 9 filter weights, the filter's bias $b$, and the offset $c$. The 2 in front of $m$ is fixed, so the filter has to do the work.
+</UnderTheHood>
+
+---
+
+## Where the gradient *comes from*
+
+Each weight in the filter is used at every one of the 36 positions. So when the loss changes, the blame for a weight comes from all of those positions at once.
+
+The chain rule says how. At each position, the weight was multiplied by one pixel. So its share of the gradient there is the gradient on that output times that pixel. Add up the shares from every position and you have the weight's gradient.
+
+In the trainer only the strongest position passes any gradient back, because the max ignores the rest. That makes each update easy to picture. After a vertical image, the filter is nudged *towards* the 3 × 3 patch it fired on most. After a horizontal image, it's nudged *away* from it.
+
+<UnderTheHood title="The formula">
+Write $Z = \text{conv}(X, K)$, so $Z_{r,c} = \sum_{i,j} K_{i,j}\, X_{r+i,\,c+j}$. Weight $K_{i,j}$ appears once in every $Z_{r,c}$, multiplied by $X_{r+i,\,c+j}$. The chain rule adds up its effect through each of them:
+
+$$
+\frac{\partial L}{\partial K_{i,j}} = \sum_{r,c} \frac{\partial L}{\partial Z_{r,c}} \; X_{r+i,\,c+j}
+$$
+
+This is the `+=` from chapter 8: a value used in many places collects gradient from every place it was used.
+</UnderTheHood>
+
+Write it. `dz` is the gradient of the loss for each of the 36 outputs, a 6 × 6 array. Return the 3 × 3 gradient for the filter.
+
+```python exercise title="kernel_grad(x, dz)" hint="For each (i, j): np.sum(dz * x[i:i + 6, j:j + 6]). That's the outputs' gradients times the pixels weight (i, j) touched, added up. Use dz.shape instead of 6 to keep it general."
+def kernel_grad(x, dz):
+    # x: the 8 × 8 image, dz: the 6 × 6 gradient on the feature map
+    # return a 3 × 3 array: the gradient for each filter weight
+    ...
+```
+
+```python tests
+_x = np.arange(64.0).reshape(8, 8)
+_g = kernel_grad(_x, np.ones((6, 6)))
+assert np.shape(_g) == (3, 3), f"the gradient should have the filter's shape, (3, 3), got {np.shape(_g)}"
+assert _g[0, 0] == _x[0:6, 0:6].sum(), "with dz all ones, weight (0, 0) collects the sum of the 6 × 6 block starting at (0, 0)"
+_dz = np.zeros((6, 6))
+_dz[2, 3] = 1.0
+assert np.array_equal(kernel_grad(_x, _dz), _x[2:5, 3:6]), "if only output (2, 3) has gradient, the filter's gradient is the 3 × 3 patch under that position"
+_r = np.random.default_rng(0)
+_xx, _dd, _K = _r.normal(size=(8, 8)), _r.normal(size=(6, 6)), _r.normal(size=(3, 3))
+_num = np.zeros((3, 3))
+for _i in range(3):
+    for _j in range(3):
+        _E = np.zeros((3, 3))
+        _E[_i, _j] = 1e-6
+        _num[_i, _j] = (np.sum(conv2d(_xx, _K + _E) * _dd) - np.sum(conv2d(_xx, _K - _E) * _dd)) / 2e-6
+assert np.allclose(kernel_grad(_xx, _dd), _num, atol=1e-5), "your gradient doesn't match the slope measured by nudging each weight"
+```
+
+```python solution
+def kernel_grad(x, dz):
+    h, w = dz.shape
+    g = np.zeros((3, 3))
+    for i in range(3):
+        for j in range(3):
+            g[i, j] = np.sum(dz * x[i:i + h, j:j + w])
+    return g
+```
+
+<DeepDive title="The backward pass is more convolutions">
+The gradient for the filter, $\sum_{r,c} \delta_{r,c}\, X_{r+i,c+j}$ with $\delta = \partial L / \partial Z$, is itself a cross-correlation: the input correlated with $\delta$. The gradient for the input, which a deeper network needs to keep passing blame backwards, is a "full" convolution of $\delta$ with the filter flipped by 180°: $\partial L/\partial X_{a,b} = \sum_{i,j} K_{i,j}\, \delta_{a-i,\,b-j}$. So training a CNN is mostly convolutions, forwards and backwards, which is why the same fast GPU routines serve both.
+</DeepDive>
+
+---
+
+## One filter, *shared*
+
+The trainer's filter has 9 weights, and it's the same 9 at every position. This is called **parameter sharing**, and it's what makes a layer convolutional.
+
+<Predict
+  question="Instead of one shared filter, connect every pixel of the 8 × 8 image to every cell of the 6 × 6 map, each with its own weight. How many weights is that?"
+  min={0}
+  max={5000}
+  step={1}
+  answer={2304}
+  explain="64 pixels × 36 outputs = 2,304 weights, against 9 for the shared filter. That's 256 times as many numbers to learn from the same images."
+/>
+
+Sharing pays off three ways:
+
+- **Few weights.** 9 instead of 2,304.
+- **More lessons per weight.** Each image updates every weight from all 36 positions. A weight that only ever saw one position would learn from one in 36 of the views.
+- **What's learned in one place works everywhere.** A bar seen only in the top left during training is still found in the bottom right.
+
+Here is the trainer's model in NumPy, using your `kernel_grad`. Each step it builds `dz`: zero everywhere except at the strongest position.
+
+```python run title="Train one filter on bar images"
+rng = np.random.default_rng(1)
+K, b, c = rng.normal(0, 0.3, (3, 3)), 0.5, 0.0     # random filter, bias, offset
+
+for step in range(400):
+    X, y = bar_images(8, rng)                       # a batch of 8 images
+    gK, gb, gc = np.zeros((3, 3)), 0.0, 0.0
+    for x, label in zip(X, y):
+        z = conv2d(x, K) + b
+        r, col = np.unravel_index(z.argmax(), z.shape)   # the strongest response
+        top = max(z[r, col], 0)                          # ReLU
+        p = 1 / (1 + np.exp(-(2 * top + c)))             # probability "vertical"
+        dz = np.zeros((6, 6))
+        if top > 0:
+            dz[r, col] = (p - label) * 2                 # only the winner gets blame
+        gK += kernel_grad(x, dz)
+        gb += dz.sum()
+        gc += p - label
+    K -= 0.05 * gK / 8
+    b -= 0.05 * gb / 8
+    c -= 0.05 * gc / 8
+
+X_new, y_new = bar_images(200, np.random.default_rng(100))
+acc = np.mean([(predict(K, b, c, x) > 0.5) == label for x, label in zip(X_new, y_new)])
+print("learned filter:")
+print(np.round(K, 1))
+print(f"right on 200 new images: {acc:.0%}")
+```
+
+The middle column is about +1.1 and the columns beside it about −0.6: the same shape as in the trainer. It gets all 200 new images right.
+
+---
+
+## Found *wherever* it is
+
+This is the same filter after 400 steps of training. Drag the bar around the test image.
+
+<CnnFilterTrainer pretrained />
+
+The bright spot in the feature map follows the bar. Move the bar one pixel right and the whole map moves one pixel right. That's **translation equivariance** from chapter 9, and the learned filter has it for the same reason the hand-made ones did: the same weights are used at every position. It's built into the layer. Nothing had to be learned.
+
+Then the network takes the strongest value, wherever it is. The map moves but its largest value doesn't change, so the answer doesn't either. That's **invariance**: the output stays the same when the input moves.
+
+```python run title="Shift the bar: the map moves, the answer stays"
+x = np.zeros((8, 8))
+x[2:6, 3] = 1.0                       # a vertical bar
+moved = np.zeros((8, 8))
+moved[3:7, 5] = 1.0                   # the same bar, 1 down and 2 right
+
+a = conv2d(x, K) + b
+m = conv2d(moved, K) + b
+print("map moved by (1, 2):", np.allclose(m[1:, 2:], a[:-1, :-2]))
+print(f"strongest response: {a.max():.3f} vs {m.max():.3f}")
+print(f"P(vertical):        {predict(K, b, c, x):.3f} vs {predict(K, b, c, moved):.3f}")
+```
+
+<Quiz
+  question="You turn the test bar horizontal. Why does the probability of 'vertical' drop?"
+  options={[
+    "The filter learned where the bars usually are",
+    "Wherever the filter sits, a horizontal bar crosses its positive column in only one pixel, so no response is strong",
+    "ReLU removes horizontal lines",
+    "The network remembers the training images",
+  ]}
+  answer={1}
+  feedback={[
+    "Bars appear anywhere in the middle of the image, and the filter is the same at every position. It can't know where bars usually are.",
+    null,
+    "ReLU only zeroes negative numbers. It doesn't know about directions.",
+    "It keeps only 11 numbers, far too few to remember images. It learned a pattern.",
+  ]}
+  explain="The positive weights form a vertical column. A vertical bar can line up with all three; a horizontal bar crosses the column in one pixel and also touches the negative weights. Even the best position gives a weak response."
+/>
+
+---
+
+## The *recap*
+
+<Recap>
+
+- In a CNN the filters' numbers are **weights**, learned by gradient descent instead of chosen.
+- A filter weight is used at every position, so its gradient **adds up** the gradient on each output times the pixel under the weight there.
+- **Parameter sharing**: one small filter for the whole image means few weights, and every position teaches every weight.
+- Because the same weights are used everywhere, a learned filter finds its pattern **wherever it is** (equivariance). Taking the maximum makes the answer not depend on where (invariance).
+
+</Recap>
+
+Next: many filters, pooling and a classifier, stacked into a whole convolutional network.

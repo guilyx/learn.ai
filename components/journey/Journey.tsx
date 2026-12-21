@@ -5,6 +5,7 @@ import clsx from "clsx";
 import { ACT_ORDER, ACTS, ALL_LESSONS, CHAPTERS, LEVELS, lessonId, type ChapterMeta } from "@/content/curriculum";
 import { useHydrated, useLevel, useProgress } from "@/lib/progress";
 import { LevelPicker } from "./LevelPicker";
+import { OUTCOMES } from "@/components/showcase/outcomes";
 
 export function chapterStats(ch: ChapterMeta, completed: Record<string, number>) {
   const done = ch.lessons.filter((l) => completed[lessonId(ch.slug, l.slug)]).length;
@@ -36,10 +37,14 @@ export function Journey({ available }: { available: string[] }) {
       <div className="animate-fade-up">
         <p className="text-xs font-semibold tracking-[0.2em] text-ink-3 uppercase">Your journey</p>
         <h1 className="mt-3 text-4xl font-semibold tracking-tight text-ink sm:text-5xl">
-          From zero to <span className="display text-signal italic">transformers</span>.
+          From sorting fruit to <span className="display text-signal italic">talking machines</span>.
         </h1>
         <p className="mt-4 max-w-xl text-lg text-ink-2">
-          Sixteen chapters in five acts, each ending in something you build. Go in order, or jump to whatever you&apos;re curious about.
+          Sixteen chapters in five acts, each ending in something you build.{" "}
+          <Link href="/showcase" className="text-signal underline-offset-2 hover:underline">
+            See what you&apos;ll build
+          </Link>
+          , then go in order or jump to whatever you&apos;re curious about.
         </p>
       </div>
 
@@ -101,12 +106,18 @@ export function Journey({ available }: { available: string[] }) {
       <div className="mt-16 space-y-16">
         {ACT_ORDER.map((act) => (
           <section key={act}>
-            <div className="mb-6 flex items-baseline gap-4">
-              <span className="font-mono text-xs text-ink-3">ACT {ACTS[act].roman}</span>
-              <div>
-                <h2 className="text-xl font-semibold tracking-tight text-ink">{ACTS[act].title}</h2>
-                <p className="text-sm text-ink-3">{ACTS[act].summary}</p>
-              </div>
+            <div className="mb-6">
+              <p className="font-mono text-xs text-ink-3">
+                ACT {ACTS[act].roman} · {ACTS[act].field.toUpperCase()}
+              </p>
+              <h2 className="mt-1.5 text-2xl font-semibold tracking-tight text-ink">{ACTS[act].title}</h2>
+              <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-ink-2">{ACTS[act].story}</p>
+              <p className="mt-2 flex items-start gap-2 text-sm font-medium text-ink">
+                <span className="text-signal" aria-hidden>
+                  ✓
+                </span>
+                {ACTS[act].outcome}
+              </p>
             </div>
             <ol className="relative">
               <span className="absolute top-4 bottom-4 left-[19px] w-px bg-line-strong" aria-hidden />
@@ -185,6 +196,11 @@ function ChapterRow({
               )}
             </div>
             <p className="mt-1 text-[15px] text-ink-2">{ch.tagline}</p>
+            {OUTCOMES[ch.slug] && (
+              <p className="mt-2 text-sm text-ink-3">
+                <span className="text-signal">★</span> You build: <span className="font-medium text-ink-2">{OUTCOMES[ch.slug]!.build}</span>
+              </p>
+            )}
           </div>
           <span className="hidden shrink-0 font-mono text-xs text-ink-3 sm:block">
             {done}/{total}

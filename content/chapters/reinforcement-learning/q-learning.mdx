@@ -1,0 +1,222 @@
+## Values without a *map*
+
+Value iteration worked out the value of every square. But it cheated a little: it called `step` for every square and every move, as if it had the map and the rules in front of it.
+
+A real agent doesn't. Drop a robot in an unknown building and it can't ask "what happens if I go left from here?" It has to go left and see. All it ever gets is its own experience, one move at a time:
+
+> I was on square *s*, I made move *a*, I got reward *r*, and I landed on square *s′*.
+
+This lesson is about learning good moves from that, and nothing else. The method is called **Q-learning**, and it's the algorithm you'll use in the project.
+
+```python setup
+import numpy as np
+
+WORLD = [
+    "...S..",
+    ".#g#.#",
+    "......",
+    ".#.#TG",
+]
+grid = np.array([list(row) for row in WORLD])
+START = (0, 3)
+MOVES = [(-1, 0), (0, 1), (1, 0), (0, -1)]   # up, right, down, left
+LIVE = [(r, c) for r in range(4) for c in range(6) if grid[r, c] in ".S"]   # squares you can stand on
+
+def step(state, action):
+    r, c = state
+    dr, dc = MOVES[action]
+    nr, nc = r + dr, c + dc
+    if not (0 <= nr < 4 and 0 <= nc < 6) or grid[nr, nc] == "#":
+        return state, -1, False
+    if grid[nr, nc] == "T":
+        return START, -10, False
+    if grid[nr, nc] == "g":
+        return (nr, nc), 2, True
+    if grid[nr, nc] == "G":
+        return (nr, nc), 10, True
+    return (nr, nc), -1, False
+
+def show_policy(Q):
+    for r in range(4):
+        print(" ".join("↑→↓←"[int(np.argmax(Q[r, c]))] if grid[r, c] in ".S" else grid[r, c] for c in range(6)))
+```
+
+---
+
+## The Q-*table*
+
+Instead of one value per square, keep one value per square **and move**. Write it $Q(s, a)$: how good it is to make move $a$ from square $s$, and then play well afterwards. That's the same idea as a value, but for a move.
+
+Our world has 16 squares you can stand on and 4 moves, so the agent keeps a table of 16 × 4 = 64 numbers, the **Q-table**. They all start at 0: the agent knows nothing yet.
+
+Why one per move? Because then choosing is easy. On any square, look up its four numbers and pick the biggest. You don't need to know where each move leads. The table already says how good it is.
+
+| Square (0,3), the start | ↑ | → | ↓ | ← |
+| --- | --- | --- | --- | --- |
+| Q, after some practice | 0.72 | **3.12** | −0.29 | 0.80 |
+
+<Quiz
+  question="These are the start square's Q-values after some practice. Which move does a greedy agent make, and why might ↓ be so low?"
+  options={[
+    "→, the highest. ↓ bumps into a wall, so it costs a point and wastes a move.",
+    "←, because the +2 is that way and +2 is a sure thing.",
+    "↓, because the trap is below and the agent is learning to avoid it.",
+  ]}
+  answer={0}
+  feedback={[
+    null,
+    "Greedy picks the biggest number in the row, and 0.80 is less than 3.12. The +2 route is real, but the +10 route is worth more at γ = 0.9.",
+    "Greedy picks the highest number, not the lowest. And the square below the start is a wall, not the trap.",
+  ]}
+  explain="Greedy takes the largest Q-value: → at 3.12, the start of the route to the +10. Below the start is a wall, so ↓ means bumping, paying 1 and staying put: a wasted move. A greedy agent rarely tries it, so its guess has had few updates too."
+/>
+
+---
+
+## Learning from one *move*
+
+Every move the agent makes gives it one experience: $s$, $a$, $r$, $s'$. Here's how it uses it.
+
+1. **Make a target.** What did that move turn out to be worth? The reward it just got, plus γ times the best guess for where it landed: $r + \gamma \max_{a'} Q(s', a')$. If the episode ended, there's nothing after it, so the target is only $r$.
+2. **Nudge the guess.** Move $Q(s, a)$ part of the way towards the target. How far is set by a learning rate, α.
+
+$$
+Q(s, a) \leftarrow Q(s, a) + \alpha\,\big[\, r + \gamma \max_{a'} Q(s', a') - Q(s, a) \,\big]
+$$
+
+That's the whole of Q-learning. The part in brackets is the gap between the target and the old guess. You've seen this shape twice already: the running average for slot machines in lesson 2, and a gradient descent step in chapter 3.
+
+<Predict
+  question="Old guess Q(s, →) = 2.0. The move paid −1 and landed on a square whose best guess is 8.0. With γ = 0.9 and α = 0.5, what's the new guess?"
+  min={0}
+  max={8}
+  step={0.05}
+  answer={4.1}
+  tolerance={0.05}
+  explain="Target = −1 + 0.9 × 8.0 = 6.2. Gap = 6.2 − 2.0 = 4.2. New guess = 2.0 + 0.5 × 4.2 = 4.1. Halfway from the old guess to the target."
+/>
+
+<RlQUpdate />
+
+Press apply a few times. The guess closes half the gap each time and creeps up on the target. Then try α = 1: the guess jumps straight to the target. In a world where every move always does the same thing, that's fine. When moves are random (a slippery floor), a smaller α averages over many experiences instead of trusting the last one.
+
+<KeyIdea>
+Q-learning: after every move, nudge the guess for that move towards *what it got* plus γ times the best guess for where it landed.
+</KeyIdea>
+
+---
+
+## Write the *update*
+
+The Q-table is a NumPy array of shape (4, 6, 4): row, column, move. `Q[state]` is the row of four guesses for a square, so `Q[state][action]` is one guess. Changing it changes the table.
+
+```python exercise title="q_update(Q, state, action, reward, next_state, done, alpha, gamma)" hint="target = reward if done else reward + gamma * np.max(Q[next_state]). Then Q[state][action] += alpha * (target - Q[state][action])."
+def q_update(Q, state, action, reward, next_state, done, alpha, gamma):
+    # update Q[state][action] in place. No need to return anything.
+    ...
+```
+
+```python tests
+_Q = np.zeros((4, 6, 4))
+q_update(_Q, (0, 3), 1, -1, (0, 4), False, 0.5, 0.9)
+assert abs(_Q[0, 3, 1] - (-0.5)) < 1e-12, f"from all zeros, a −1 move with alpha = 0.5 should give −0.5. Got {_Q[0, 3, 1]}"
+assert np.count_nonzero(_Q) == 1, "only the one guess for (state, action) should change"
+_Q[2, 5] = [1.2, -0.5, 6.0, 2.1]
+_Q[2, 4, 1] = 1.5
+q_update(_Q, (2, 4), 1, -1, (2, 5), False, 0.5, 0.9)
+assert abs(_Q[2, 4, 1] - 2.95) < 1e-9, f"target = −1 + 0.9 × 6.0 = 4.4, so the new guess should be 1.5 + 0.5 × (4.4 − 1.5) = 2.95. Got {_Q[2, 4, 1]:.3f}"
+_Q[3, 5] = [99, 99, 99, 99]
+q_update(_Q, (2, 5), 2, 10, (3, 5), True, 0.5, 0.9)
+assert abs(_Q[2, 5, 2] - 8.0) < 1e-9, f"when done is True the target is only the reward: 6.0 + 0.5 × (10 − 6.0) = 8.0. Got {_Q[2, 5, 2]:.3f}. Did you add the next square's guesses?"
+```
+
+```python solution
+def q_update(Q, state, action, reward, next_state, done, alpha, gamma):
+    if done:
+        target = reward
+    else:
+        target = reward + gamma * np.max(Q[next_state])
+    Q[state][action] += alpha * (target - Q[state][action])
+```
+
+---
+
+## Watch it *learn*
+
+Now put the update inside the loop from lesson 1. On each move, the agent picks a move ε-greedily, as with the slot machines, makes it, and updates one guess. Each practice run starts on a random square, so it gets experience everywhere.
+
+<RlQLearner initialEpsilon={0.2} />
+
+Press Play to watch single moves, then jump ahead with +100 runs. At first only squares next to a prize learn anything good: the good news has to spread backwards, the same way it did in value iteration, but one real move at a time. After 100 runs, the start square still points to the +2. By 200, every arrow matches the values from the last lesson, and the start points right, towards the +10, five moves away.
+
+Now set ε to 0 and train again. Without random moves, the agent finds the +2 early, keeps choosing it, and never gets enough experience of the long route. Even after 1,000 runs it still heads for the +2. It's the greedy slot-machine player all over again.
+
+<Callout kind="note">
+The +2 is a deliberate temptation. It's close to the start, it pays at once, and every run that ends there teaches the agent that heading left is decent. Learning to walk past it takes exploration and patience.
+</Callout>
+
+---
+
+## The whole thing in *code*
+
+Here's Q-learning in full, using your `q_update`. 500 practice runs, ε = 0.2, α = 0.5, γ = 0.9.
+
+```python run title="Q-learning on the gridworld"
+rng = np.random.default_rng(0)
+Q = np.zeros((4, 6, 4))
+
+for run in range(500):
+    state = LIVE[rng.integers(len(LIVE))]        # start somewhere random
+    for t in range(100):
+        if rng.random() < 0.2:                    # explore
+            action = int(rng.integers(4))
+        else:                                     # exploit
+            action = int(np.argmax(Q[state]))
+        next_state, reward, done = step(state, action)
+        q_update(Q, state, action, reward, next_state, done, 0.5, 0.9)
+        state = next_state
+        if done:
+            break
+
+show_policy(Q)
+print()
+print("start square, ↑ → ↓ ←:", np.round(Q[START], 2))
+```
+
+Compare the arrows with the value map in lesson 3: they're the same. And the start square's best guess, 3.12 for →, is exactly the value that value iteration computed, with the rules in hand. Q-learning got there from experience alone.
+
+<DeepDive title="Off-policy: learning one thing while doing another">
+
+Look at the target again: $r + \gamma \max_{a'} Q(s', a')$. The max says "assume I play the best move from here on". But the agent doesn't always play the best move: 20% of the time it moves at random. So Q-learning learns the values of the greedy policy while following a different, more curious one. That's called **off-policy** learning.
+
+The **on-policy** alternative, called SARSA, uses the move the agent actually makes next instead of the max: target $= r + \gamma\, Q(s', a')$, where $a'$ is chosen by the same ε-greedy rule. SARSA learns the value of the policy it's following, random moves included.
+
+The difference shows when exploring is risky. In Sutton and Barto's "cliff walking" example, the shortest path runs along a cliff edge. Q-learning learns that path, because it's best if you never slip, then falls off now and then during training because of its random moves. SARSA learns a safer path one row back, because it knows it will sometimes move at random. In our world, Q-learning's route passes right above the trap, so an ε-greedy agent following it does occasionally fall in.
+
+Being off-policy is useful: an agent can learn from old experience, or from watching someone else play, because the target doesn't depend on who chose the moves. Learning from a memory of past moves was one of the tricks behind DeepMind's Atari-playing agent, DQN (2015).
+
+</DeepDive>
+
+<UnderTheHood title="When does Q-learning work?">
+
+Chris Watkins introduced Q-learning in his 1989 PhD thesis. Watkins and Dayan (1992) proved that, in a finite world, the table converges to the true optimal values $Q^*$ as long as every (square, move) pair keeps being tried and the learning rate shrinks slowly enough over time (formally, $\sum_t \alpha_t = \infty$ and $\sum_t \alpha_t^2 < \infty$). A fixed α works well in practice in a deterministic world like ours.
+
+The catch is the table itself. It needs one entry per state and move, and it only learns about states it actually visits. Chess has more than $10^{40}$ legal positions and Go about $10^{170}$. No table can hold them, and the agent would never visit most of them anyway. Chapter 13 replaces the table with a neural network, which can make good guesses about states it has never seen.
+
+</UnderTheHood>
+
+---
+
+## The *recap*
+
+<Recap>
+
+- A **Q-table** holds a guess $Q(s, a)$ for every state and move. The greedy move is the one with the biggest guess.
+- After every move, nudge that move's guess towards **reward + γ × best guess at the next state**.
+- The good news spreads backwards from the rewards, one experience at a time.
+- Exploration is still essential: with ε = 0, the agent settles for the nearby +2.
+- Q-learning is **off-policy**: it learns the best policy's values while acting with random moves mixed in.
+
+</Recap>
+
+Next: the project. A bigger maze, walls and traps, and an agent you build from scratch that learns to escape.

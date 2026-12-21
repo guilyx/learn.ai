@@ -1,0 +1,157 @@
+```python setup
+import numpy as np
+
+NAMES = ["Ana", "Ben", "Cai", "Dev", "Eli", "Fay"]
+FRIENDS = [(0, 1), (0, 2), (1, 2), (1, 3), (2, 3), (3, 4), (3, 5), (4, 5)]
+
+# the two-group graph from the visuals on this page: 14 nodes, 21 edges
+TOY_EDGES = [(0, 1), (0, 2), (1, 3), (2, 3), (1, 5), (3, 6), (2, 4), (4, 6), (5, 6), (3, 5), (6, 7),
+             (4, 8), (7, 9), (7, 10), (8, 10), (9, 12), (10, 12), (10, 11), (11, 13), (12, 13), (8, 11)]
+
+def adjacency(n, edges):
+    A = np.zeros((n, n))
+    for i, j in edges:
+        A[i, j] = 1
+        A[j, i] = 1
+    return A
+```
+
+## Judged by the *company* they keep
+
+Here's a puzzle. You have a friendship graph. You know which side two people are on, say in a vote. Everyone else is a blank. How would you guess the rest?
+
+Look at their friends. Connected things tend to be alike. Friends share tastes and opinions. Atoms bonded to an oxygen behave differently from atoms bonded to carbon. A jammed road slows the roads that feed into it. This tendency has a name: **homophily**, "love of the same".
+
+It's the k-NN idea from chapter 1 again: let the neighbours vote. The difference is what "neighbour" means. In chapter 1 it meant close together on a map of features. Here it means joined by an edge.
+
+<Analogy title="The new student">
+On your first day at a new school you don't know who's in which crowd. But you can see who sits with whom at lunch. Someone who always sits with the chess club is probably into chess, even if nobody told you. You're reading their group from their connections.
+</Analogy>
+
+---
+
+## One round of *messages*
+
+Turn the puzzle into arithmetic. Give every node a number between 0 and 1. The two people we know get 0 (blue side) and 1 (red side). Everyone else starts at 0.5: no idea yet.
+
+Now every node does the same thing at the same time. It collects its neighbours' numbers, called **messages**, and replaces its own number with their average. That's one round of **message passing**, using **mean aggregation**.
+
+For example, a node whose three neighbours hold 0, 0.5 and 0.5 becomes $(0 + 0.5 + 0.5) / 3 \approx 0.33$: leaning blue. The two known nodes don't change. They're facts, so they keep their 0 and 1.
+
+<MessageRounds />
+
+Press **Next round** a few times. Tap any node to see the messages it receives and the value it will have next round.
+
+---
+
+## Colours *spread*
+
+After one round, only the neighbours of the two known nodes have a colour. After two rounds, their neighbours' neighbours do too. Information travels one edge per round.
+
+<Predict
+  question="The two nodes in the middle, where the groups meet (6 and 7), are each 3 edges from the nearest known node. After how many rounds do they first move away from 0.5?"
+  min={0}
+  max={10}
+  step={1}
+  answer={3}
+  explain="One edge per round: after round 3, the colour from the nearest known node has reached them. Drag the slider to round 2 and then 3 to check."
+/>
+
+Keep going and the values settle. Every node in the left group ends up below 0.5, every node in the right group above it. Two facts and the friendships were enough to sort all 14 nodes.
+
+This method is called **label propagation** (Zhu and Ghahramani, 2002). It has no parameters and needs no training. It's also the seed of graph neural networks: they keep the "gather from your neighbours" step and add learning.
+
+<UnderTheHood title="A round is one matrix multiplication">
+Put every node's value in a column vector $x$. Then $Ax$ adds up the values of each node's neighbours, because row $i$ of $A$ has a 1 exactly in the columns of $i$'s neighbours. Dividing each sum by the node's degree turns it into a mean:
+
+$$
+x_{\text{new}} = D^{-1} A x
+$$
+
+where $D$ is the **degree matrix**: the degrees on its diagonal, 0 everywhere else. If each node has several features (a matrix $X$, one row per node), the same formula averages every feature at once: $D^{-1}AX$.
+</UnderTheHood>
+
+---
+
+## Too much *averaging*
+
+Label propagation works because the two known nodes never change. They keep pumping fresh information into the graph. Take that anchor away and see what happens.
+
+Below, every node starts with the right colour for its group, and nobody is held fixed. Each round, every node averages its neighbours, exactly as before.
+
+<MessageRounds mode="smooth" />
+
+Play it to round 30. The two groups fade towards one shared colour, and by then the gap between their average values has shrunk from 1 to 0.03. Each round mixes every node with its neighbours, and enough mixing makes everything the same. This is called **over-smoothing**, and it's one reason most graph networks stack only a few rounds.
+
+<KeyIdea>
+A few rounds of message passing share useful information. Too many make every node look *the same*.
+</KeyIdea>
+
+<DeepDive title="Where repeated averaging ends up">
+The update $x \leftarrow D^{-1}Ax$ is a **random walk**: each node's value becomes the expected value one random step away. On a connected graph that isn't bipartite (it has a cycle of odd length), repeating it converges to a constant vector. Every node ends at the same value: the starting values weighted by degree, $\sum_i d_i x_i / \sum_i d_i$. Here that's $20/42 \approx 0.48$, because the right group's degrees add up to 20 and the whole graph's to 42.
+
+How fast the gap closes depends on the graph's **spectral gap**, the distance between the largest and second-largest eigenvalue of $D^{-1}A$. Two groups joined by only two edges, as here, mix slowly. On a bipartite graph the walk can oscillate for ever. Adding self-loops, as graph networks do, stops that. Li, Han and Wu (2018) named over-smoothing in graph convolutional networks and showed that their layers are a form of this smoothing.
+</DeepDive>
+
+---
+
+## Your turn: one round in *NumPy*
+
+Write one round of mean aggregation. `X` holds one row of features per node. Row $i$ of the result is the average of the rows of `X` that belong to $i$'s neighbours.
+
+`A @ X` gives the sums: row $i$ of `A` picks out exactly $i$'s neighbours. Then divide each row by that node's degree.
+
+```python exercise title="mean_aggregate(A, X)" hint="A @ X sums each node's neighbours' rows. Divide by the degrees as a column: A.sum(axis=1, keepdims=True), so each row is divided by its own degree."
+def mean_aggregate(A, X):
+    # A: n × n adjacency matrix. X: n × f, one row of features per node.
+    # return n × f: row i is the mean of X's rows for i's neighbours
+    ...
+```
+
+```python tests
+_A = adjacency(6, FRIENDS)
+_X = np.arange(12, dtype=float).reshape(6, 2)
+_M = mean_aggregate(_A, _X)
+assert _M is not None and np.shape(_M) == (6, 2), f"the result should have the same shape as X, (6, 2), got {np.shape(_M)}"
+assert np.allclose(_M[0], (_X[1] + _X[2]) / 2), "Ana (0) has friends Ben (1) and Cai (2), so row 0 should be the mean of X[1] and X[2]"
+assert np.allclose(_M[3], _X[[1, 2, 4, 5]].mean(axis=0)), "Dev (3) has 4 friends, so row 3 should be the mean of 4 rows, not their sum"
+assert np.allclose(mean_aggregate(_A, np.ones((6, 1))), 1), "averaging all-ones features should give all ones"
+```
+
+```python solution
+def mean_aggregate(A, X):
+    return (A @ X) / A.sum(axis=1, keepdims=True)
+```
+
+Now use it for label propagation on the two-group graph from the visuals. After each round, put the two known values back.
+
+```python run title="Label propagation in five lines"
+A = adjacency(14, TOY_EDGES)
+x = np.full((14, 1), 0.5)
+x[0], x[13] = 0.0, 1.0                    # the two nodes we know
+
+for _ in range(10):
+    x = mean_aggregate(A, x)
+    x[0], x[13] = 0.0, 1.0                # facts stay facts
+
+print("after 10 rounds:", np.round(x.ravel(), 2))
+print("guessed groups: ", (x.ravel() > 0.5).astype(int))
+```
+
+The first seven nodes (the left group) land below 0.5 and the last seven above it. Compare with the visual at round 10: the same numbers.
+
+---
+
+## The *recap*
+
+<Recap>
+
+- Connected nodes tend to be alike (**homophily**), so a node's neighbours are evidence about it.
+- In one round of **message passing**, every node gathers its neighbours' values and combines them, here by taking the **mean**.
+- Information spreads **one hop per round**.
+- **Label propagation** repeats this while holding the known nodes fixed.
+- Too many rounds without an anchor cause **over-smoothing**: every node ends up the same.
+
+</Recap>
+
+Next: give message passing some weights to learn, and you have a graph neural network.

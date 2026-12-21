@@ -1,0 +1,495 @@
+## Project: Who joins which *club*?
+
+<Brief
+  goal="Train a graph neural network to predict which club each member of a real karate club joined, when you're told only two."
+  time="30 min"
+  skills={["Adjacency matrices", "Label propagation", "GCN layers", "Backpropagation", "NumPy"]}
+>
+
+In the early 1970s the researcher Wayne Zachary studied a university karate club, recording which members spent time together outside the club: 34 members, 78 friendships. During the study the club's instructor and its administrator fell out, and the club split in two. Each member chose a side.
+
+You'll be told only which side the instructor and the administrator took. Everything else must come from the friendships. Can a graph network work out where everyone else went?
+
+</Brief>
+
+The cells share memory, like a notebook. Run them in order.
+
+```python setup
+import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib.colors import LinearSegmentedColormap
+
+# Zachary's karate club (1977), as packaged in networkx: member i here is individual i + 1 in the paper
+EDGES = [
+    (0, 1), (0, 2), (0, 3), (0, 4), (0, 5), (0, 6), (0, 7), (0, 8),
+    (0, 10), (0, 11), (0, 12), (0, 13), (0, 17), (0, 19), (0, 21), (0, 31),
+    (1, 2), (1, 3), (1, 7), (1, 13), (1, 17), (1, 19), (1, 21), (1, 30),
+    (2, 3), (2, 7), (2, 8), (2, 9), (2, 13), (2, 27), (2, 28), (2, 32),
+    (3, 7), (3, 12), (3, 13), (4, 6), (4, 10), (5, 6), (5, 10), (5, 16),
+    (6, 16), (8, 30), (8, 32), (8, 33), (9, 33), (13, 33), (14, 32), (14, 33),
+    (15, 32), (15, 33), (18, 32), (18, 33), (19, 33), (20, 32), (20, 33), (22, 32),
+    (22, 33), (23, 25), (23, 27), (23, 29), (23, 32), (23, 33), (24, 25), (24, 27),
+    (24, 31), (25, 31), (26, 29), (26, 33), (27, 33), (28, 31), (28, 33), (29, 32),
+    (29, 33), (30, 32), (30, 33), (31, 32), (31, 33), (32, 33),
+]
+# the club each member joined: 0 = the instructor's, 1 = the administrator's. For grading only.
+CLUB = np.array([0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1])
+# where to draw each member
+POS = np.array([
+    [0.386, 0.254], [0.468, 0.097], [0.581, 0.300], [0.442, 0.326],
+    [0.251, 0.346], [0.177, 0.336], [0.180, 0.226], [0.401, 0.163],
+    [0.611, 0.142], [0.720, 0.087], [0.267, 0.449], [0.218, 0.118],
+    [0.351, 0.472], [0.536, 0.164], [0.944, 0.127], [0.900, 0.066],
+    [0.000, 0.314], [0.350, 0.000], [0.968, 0.198], [0.580, 0.225],
+    [0.841, 0.021], [0.296, 0.052], [0.956, 0.273], [0.836, 0.456],
+    [0.580, 0.598], [0.700, 0.603], [1.000, 0.359], [0.690, 0.445],
+    [0.723, 0.378], [0.905, 0.380], [0.667, 0.035], [0.597, 0.389],
+    [0.784, 0.194], [0.775, 0.269],
+])
+N = 34
+KNOWN = [0, 33]   # the instructor (0) and the administrator (33): the only clubs the model is told
+
+_blue, _red = plt.rcParams["axes.prop_cycle"].by_key()["color"][:2]
+CLUBS = LinearSegmentedColormap.from_list("clubs", [_blue, "#a39d92", _red])
+
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+def draw(values=None, title="", wrong=()):
+    """Draw the club. values: one number per member, 0 = instructor's club (blue), 1 = administrator's (red)."""
+    fig, ax = plt.subplots(figsize=(7.2, 4.6))
+    for i, j in EDGES:
+        ax.plot(POS[[i, j], 0], POS[[i, j], 1], color="0.55", lw=0.7, alpha=0.5, zorder=1)
+    colours = "#a39d92" if values is None else CLUBS(np.clip(np.ravel(values), 0, 1))
+    ax.scatter(POS[:, 0], POS[:, 1], s=280, c=colours, edgecolors="white", linewidths=0.8, zorder=2)
+    ax.scatter(POS[KNOWN, 0], POS[KNOWN, 1], s=620, facecolors="none", edgecolors="0.35", linewidths=2, zorder=3)
+    for i in range(N):
+        ax.text(POS[i, 0], POS[i, 1], str(i), ha="center", va="center", fontsize=7, color="white", weight="bold", zorder=4)
+    for i in wrong:
+        ax.scatter(POS[i, 0], POS[i, 1], s=900, facecolors="none", edgecolors="C2", linewidths=2, linestyle="--", zorder=3)
+    ax.set_title(title)
+    ax.set_aspect("equal")
+    ax.axis("off")
+    plt.show()
+```
+
+---
+
+<Milestone n={1} title="Meet the club" />
+
+The data is in three variables. `EDGES` lists the 78 friendships as pairs of member numbers. `CLUB` holds the club each member really joined: 0 for the instructor's, 1 for the administrator's. It's only for grading at the end. The model will only ever see `CLUB[0]` and `CLUB[33]`. `POS` says where to draw each member.
+
+First, turn the edge list into an adjacency matrix.
+
+```python exercise title="build_adjacency(edges, n)" hint="np.zeros((n, n)), then for each (i, j) in edges set A[i, j] and A[j, i] to 1."
+def build_adjacency(edges, n):
+    # n × n matrix with a 1 for every friendship, in both directions
+    ...
+```
+
+```python tests
+_A = build_adjacency(EDGES, N)
+assert _A is not None and np.shape(_A) == (34, 34), "the club's matrix should be 34 × 34"
+assert np.array_equal(_A, _A.T), "friendship goes both ways: set A[j, i] as well as A[i, j]"
+assert _A.sum() == 156, f"78 friendships should give 156 ones, got {_A.sum():.0f}"
+assert _A[0].sum() == 16 and _A[33].sum() == 17, "the instructor (0) should have 16 friends and the administrator (33) 17"
+assert np.all(np.diag(_A) == 0), "the diagonal should be 0: no self-loops yet"
+```
+
+```python solution
+def build_adjacency(edges, n):
+    A = np.zeros((n, n))
+    for i, j in edges:
+        A[i, j] = 1
+        A[j, i] = 1
+    return A
+```
+
+```python run title="Look at the club"
+A = build_adjacency(EDGES, N)
+deg = A.sum(axis=1)
+print(f"{N} members, {A.sum() / 2:.0f} friendships")
+print("most friends:", ", ".join(f"member {i} ({deg[i]:.0f})" for i in np.argsort(-deg)[:3]))
+print(f"fewest friends: member {deg.argmin()} ({deg.min():.0f})")
+draw(title="The club before the split (ringed: the two we know)")
+```
+
+The two best-connected members are the administrator (33, with 17 friends) and the instructor (0, with 16). That's no accident: they were the centres of the two camps. You can already see two loose clusters, with a few members in between.
+
+<DeepDive title="The data, and where it comes from">
+Wayne W. Zachary, "An Information Flow Model for Conflict and Fission in Small Groups", *Journal of Anthropological Research* 33 (1977), 452–473. The edges are pairs of members who interacted outside the club's own meetings. The clubs are the ones members joined after the split, as recorded in the paper. This project uses the copy shipped with the networkx library (`karate_club_graph`), where member $i$ is individual $i + 1$ in the paper. Zachary called the instructor "Mr. Hi" and the administrator "John A.", and networkx labels the two clubs "Mr. Hi" and "Officer". The networkx version also gives each edge a weight (the number of settings the pair met in), which this project ignores.
+
+Zachary's paper also used the friendships to predict the split, with a network-flow method. It placed every member correctly except one. You'll meet that member soon.
+</DeepDive>
+
+---
+
+<Milestone n={2} title="Normalise the adjacency" />
+
+A GCN layer gathers with $\hat{A}$, not $A$: add self-loops, then scale every entry by $1/\sqrt{d_i d_j}$, with degrees counted after the self-loops.
+
+$$
+\hat{A} = \tilde{D}^{-1/2}(A + I)\tilde{D}^{-1/2}
+$$
+
+```python exercise title="normalise(A)" hint="A_tilde = A + np.eye(len(A)), d = A_tilde.sum(axis=1), then return A_tilde / np.sqrt(np.outer(d, d))."
+def normalise(A):
+    # self-loops, then entry (i, j) divided by sqrt(d_i * d_j)
+    ...
+```
+
+```python tests
+_Ah = normalise(A)
+assert _Ah is not None and np.shape(_Ah) == (34, 34), "A_hat should be 34 × 34"
+assert abs(_Ah[0, 0] - 1 / 17) < 1e-9, f"member 0 has 16 friends + a self-loop = 17, so A_hat[0, 0] should be 1/17 ≈ 0.059, got {_Ah[0, 0]:.3f}"
+assert abs(_Ah[0, 1] - 1 / np.sqrt(17 * 10)) < 1e-9, "member 1 has 9 friends + a self-loop = 10, so A_hat[0, 1] should be 1/sqrt(17 × 10)"
+assert _Ah[0, 33] == 0, "members 0 and 33 aren't friends, so A_hat[0, 33] should stay 0"
+assert np.allclose(_Ah, _Ah.T), "A_hat should be symmetric"
+assert A.sum() == 156, "don't change A in place: build a new matrix"
+```
+
+```python solution
+def normalise(A):
+    A_tilde = A + np.eye(len(A))
+    d = A_tilde.sum(axis=1)
+    return A_tilde / np.sqrt(np.outer(d, d))
+```
+
+```python run title="How loudly each friend speaks"
+A_hat = normalise(A)
+for j in [0, 1, 11]:
+    print(f"member 0 hears member {j:>2} (degree {deg[j]:.0f}) with weight {A_hat[0, j]:.3f}")
+```
+
+Member 11 has only one friend, member 0, so its message reaches member 0 at a weight of 0.171: almost three times member 0's own 0.059. Members with few friends get a louder voice, members with many a quieter one.
+
+---
+
+<Milestone n={3} title="A baseline: pass messages" />
+
+Before training anything, try the method from lesson 2. Members 0 and 33 are fixed at 0 and 1; everyone else starts at 0.5. Each round, every member takes the mean of their friends' values, then the two known values are put back. This is label propagation, and it's the score to beat.
+
+```python exercise title="propagate_labels(A, known, rounds)" hint="x = np.full(len(A), 0.5), then set x[node] = label for each item in known. In each round: x = A @ x / A.sum(axis=1), then set the known values again."
+def propagate_labels(A, known, rounds):
+    # known: {member: value}, e.g. {0: 0.0, 33: 1.0}
+    # start everyone else at 0.5, then run `rounds` rounds of mean aggregation,
+    # putting the known values back after each round. Return the 34 values.
+    ...
+```
+
+```python tests
+_known = {0: 0.0, 33: 1.0}
+_x0 = propagate_labels(A, _known, 0)
+assert _x0 is not None and np.shape(_x0) == (34,), "return one value per member"
+assert _x0[0] == 0 and _x0[33] == 1 and _x0[5] == 0.5, "with 0 rounds: 0 for member 0, 1 for member 33, 0.5 for everyone else"
+_x1 = propagate_labels(A, _known, 1)
+assert abs(_x1[1] - 4 / 9) < 1e-9, f"after 1 round member 1 should average its 9 friends: one 0 and eight 0.5s = 0.444. Got {_x1[1]:.3f}"
+assert _x1[0] == 0 and _x1[33] == 1, "put the known values back after every round"
+assert np.isclose(_x1, 0.5).sum() == 7, "after 1 round, the 7 members who aren't friends with 0 or 33 should still be at 0.5"
+```
+
+```python solution
+def propagate_labels(A, known, rounds):
+    x = np.full(len(A), 0.5)
+    for node, label in known.items():
+        x[node] = label
+    deg = A.sum(axis=1)
+    for _ in range(rounds):
+        x = A @ x / deg
+        for node, label in known.items():
+            x[node] = label
+    return x
+```
+
+```python run title="How good is the baseline?"
+known = {0: 0.0, 33: 1.0}
+for rounds in [1, 2, 5, 20]:
+    x = propagate_labels(A, known, rounds)
+    undecided = np.isclose(x, 0.5)
+    right = ((x > 0.5) == CLUB)[~undecided].sum()
+    print(f"{rounds:>2} round{'s' if rounds > 1 else ' '}: {right} right, {34 - right - undecided.sum()} wrong, {undecided.sum()} undecided")
+
+x_lp = propagate_labels(A, known, 20)
+draw(x_lp, "Label propagation after 20 rounds")
+```
+
+After one round, 7 members haven't heard anything yet. After two, everyone has a value, and 33 of 34 are on the right side. No learning, no weights. That's a strong baseline. Note who's wrong: member 8.
+
+---
+
+<Milestone n={4} title="The GCN forward pass" />
+
+Now the graph network. Two GCN layers, as in the lessons:
+
+$$
+H = \tanh(\hat{A} X W_1), \qquad p = \sigma(\hat{A} H W_2)
+$$
+
+- $X$ is the input features. We know nothing about the members except who they are, so each member's features are a **one-hot** vector: 34 zeros with a 1 in their own position. $X$ is the 34 × 34 identity matrix. Then $XW_1 = W_1$: the network learns a starting vector for every member.
+- $H$ has **2 hidden features** per member. Two is small, but it means you can plot them at the end.
+- $p$ is one number per member: the model's chance that they joined the administrator's club. A sigmoid output with log loss, as in chapter 7.
+
+```python exercise title="forward(A_hat, X, W1, W2)" hint="H = np.tanh(A_hat @ X @ W1). Then p = sigmoid(A_hat @ H @ W2).ravel(). Return H, p."
+def forward(A_hat, X, W1, W2):
+    # return H (34 × 2) and p (34 numbers between 0 and 1)
+    ...
+```
+
+```python tests
+_rng = np.random.default_rng(5)
+_W1, _W2 = _rng.normal(size=(34, 2)), _rng.normal(size=(2, 1))
+_out = forward(A_hat, np.eye(34), _W1, _W2)
+assert isinstance(_out, tuple) and len(_out) == 2, "return two things: H, p"
+_H, _p = _out
+assert np.shape(_H) == (34, 2), f"H should be 34 × 2, got {np.shape(_H)}"
+assert np.shape(_p) == (34,), f"p should be a flat array of 34 numbers (use .ravel()), got shape {np.shape(_p)}"
+assert np.allclose(_H, np.tanh(A_hat @ _W1)), "H should be tanh(A_hat @ X @ W1)"
+assert np.allclose(_p, sigmoid(A_hat @ _H @ _W2).ravel()), "p should be sigmoid(A_hat @ H @ W2): the second layer gathers from neighbours too"
+```
+
+```python solution
+def forward(A_hat, X, W1, W2):
+    H = np.tanh(A_hat @ X @ W1)
+    p = sigmoid(A_hat @ H @ W2).ravel()
+    return H, p
+```
+
+```python run title="Before training"
+X = np.eye(N)                          # one-hot: each member's only feature is who they are
+rng = np.random.default_rng(0)
+W1 = rng.normal(0, 1 / np.sqrt(N), (N, 2))
+W2 = rng.normal(0, 1 / np.sqrt(2), (2, 1))
+
+H, p = forward(A_hat, X, W1, W2)
+print(f"before training, every p is between {p.min():.2f} and {p.max():.2f}")
+draw(p, "Before training: no opinions yet")
+```
+
+Every member sits between 0.47 and 0.50: grey. Small random weights give the network no opinion about anyone.
+
+---
+
+<Milestone n={5} title="Train it" />
+
+Training uses log loss on the two known members only. The backward pass is the one from the chapter 7 project with two extra steps, because each layer multiplies by $\hat{A}$. Going backwards through a multiplication by $\hat{A}$ means multiplying by $\hat{A}^\top$, which is $\hat{A}$ itself, since it's symmetric.
+
+Here $m = 2$ is the number of known members. $\delta_2$ is worked out for those two only, and is 0 for every other member: their labels are never used.
+
+| Step | Formula | NumPy |
+| --- | --- | --- |
+| Output error | $\delta_2 = (p - y)/m$ | `(p[known] - y[known]) / m` |
+| Output weights | $\partial W_2 = (\hat{A}H)^\top \delta_2$ | `(A_hat @ H).T @ d2` |
+| Back into $H$ | $\partial H = \hat{A}^\top \delta_2 W_2^\top$ | `A_hat.T @ d2 @ W2.T` |
+| Through tanh | $\delta_1 = \partial H \odot (1 - H^2)$ | `dH * (1 - H**2)` |
+| Hidden weights | $\partial W_1 = (\hat{A}X)^\top \delta_1$ | `(A_hat @ X).T @ d1` |
+
+The first step is done for you.
+
+```python exercise title="backward(A_hat, X, W1, W2, H, p, known, y)" hint="Follow the table: dW2 = (A_hat @ H).T @ d2, dH = A_hat.T @ d2 @ W2.T, d1 = dH * (1 - H**2), dW1 = (A_hat @ X).T @ d1. Return dW1, dW2."
+def backward(A_hat, X, W1, W2, H, p, known, y):
+    d2 = np.zeros((len(p), 1))
+    d2[known, 0] = (p[known] - y[known]) / len(known)     # output error, known members only
+    # dW2 = ...
+    # dH = ...
+    # d1 = ...
+    # dW1 = ...
+    # return dW1, dW2
+    ...
+```
+
+```python tests
+_y = CLUB.astype(float)
+_rng = np.random.default_rng(3)
+_W1, _W2 = _rng.normal(0, 0.5, (34, 2)), _rng.normal(0, 0.5, (2, 1))
+_H, _p = forward(A_hat, X, _W1, _W2)
+_g = backward(A_hat, X, _W1, _W2, _H, _p, KNOWN, _y)
+assert isinstance(_g, tuple) and len(_g) == 2, "return two gradients: dW1, dW2"
+assert np.shape(_g[0]) == (34, 2) and np.shape(_g[1]) == (2, 1), "dW1 should be 34 × 2 and dW2 should be 2 × 1, the same shapes as W1 and W2"
+
+def _loss(W1, W2):
+    p = forward(A_hat, X, W1, W2)[1][KNOWN]
+    return -np.mean(_y[KNOWN] * np.log(p) + (1 - _y[KNOWN]) * np.log(1 - p))
+
+for _k, (_W, _gW) in enumerate([(_W1, _g[0]), (_W2, _g[1])]):
+    _num = np.zeros_like(_W)
+    for _i in np.ndindex(_W.shape):
+        _old = _W[_i]
+        _W[_i] = _old + 1e-5
+        _up = _loss(_W1, _W2)
+        _W[_i] = _old - 1e-5
+        _down = _loss(_W1, _W2)
+        _W[_i] = _old
+        _num[_i] = (_up - _down) / 2e-5
+    assert np.allclose(_gW, _num, atol=1e-7), f"the gradient for W{_k + 1} doesn't match the slope measured by nudging each weight. Check that row of the table."
+
+_y2 = _y.copy()
+_y2[1:33] = 1 - _y2[1:33]
+assert np.allclose(backward(A_hat, X, _W1, _W2, _H, _p, KNOWN, _y2)[0], _g[0]), "the gradients should only use the labels of the known members"
+```
+
+```python solution
+def backward(A_hat, X, W1, W2, H, p, known, y):
+    d2 = np.zeros((len(p), 1))
+    d2[known, 0] = (p[known] - y[known]) / len(known)
+    dW2 = (A_hat @ H).T @ d2
+    dH = A_hat.T @ d2 @ W2.T
+    d1 = dH * (1 - H ** 2)
+    dW1 = (A_hat @ X).T @ d1
+    return dW1, dW2
+```
+
+The tests ran a gradient check, as in chapter 7, and also flipped the labels of all 32 unknown members to make sure your gradients ignore them.
+
+Now train: 200 steps of gradient descent with a learning rate of 0.2, starting from the same weights as before.
+
+```python run title="Train for 200 steps"
+y = CLUB.astype(float)        # the loss only ever looks at y[0] and y[33]
+rng = np.random.default_rng(0)
+W1 = rng.normal(0, 1 / np.sqrt(N), (N, 2))
+W2 = rng.normal(0, 1 / np.sqrt(2), (2, 1))
+H_before, _ = forward(A_hat, X, W1, W2)
+
+losses, history = [], []
+for step in range(200):
+    H, p = forward(A_hat, X, W1, W2)
+    losses.append(-np.mean(y[KNOWN] * np.log(p[KNOWN]) + (1 - y[KNOWN]) * np.log(1 - p[KNOWN])))
+    history.append(p)
+    dW1, dW2 = backward(A_hat, X, W1, W2, H, p, KNOWN, y)
+    W1 -= 0.2 * dW1
+    W2 -= 0.2 * dW2
+H, p = forward(A_hat, X, W1, W2)
+
+fig, (a1, a2) = plt.subplots(1, 2, figsize=(9.6, 3.3))
+a1.plot(losses, color="C1")
+a1.set_xlabel("step")
+a1.set_title("log loss on members 0 and 33")
+a2.plot([((h > 0.5) == CLUB).sum() for h in history], color="C2")
+a2.set_xlabel("step")
+a2.set_title("members on the right side")
+plt.show()
+print(f"loss: {losses[0]:.3f} at the start, {losses[-1]:.3f} after 200 steps")
+```
+
+The loss falls from 0.708 to 0.038. Look at the right-hand plot: it starts at chance, climbs fast, and from step 22 on the model gets 33 of 34 members right. It was trained on two of them.
+
+---
+
+<Milestone n={6} title="Grade it" />
+
+A member is predicted to join the administrator's club when $p > 0.5$. Count how many predictions match `CLUB`, and list the members it gets wrong.
+
+```python exercise title="count_correct(p, club)" hint="pred = (p > 0.5).astype(int). right = int((pred == club).sum()). wrong = [int(i) for i in np.nonzero(pred != club)[0]]."
+def count_correct(p, club):
+    # return (number right, list of the members that are wrong)
+    ...
+```
+
+```python tests
+_r = count_correct(np.array([0.1, 0.9, 0.6, 0.4]), np.array([0, 1, 0, 0]))
+assert isinstance(_r, tuple) and len(_r) == 2, "return two things: the count and the list"
+assert _r[0] == 3, f"3 of these 4 are right, got {_r[0]}"
+assert list(_r[1]) == [2], f"only member 2 is wrong (0.6 means 'club 1', but it joined club 0), got {list(_r[1])}"
+assert count_correct(p, CLUB)[0] == 33, "the trained model should get 33 of the 34 members right"
+```
+
+```python solution
+def count_correct(p, club):
+    pred = (p > 0.5).astype(int)
+    right = int((pred == club).sum())
+    wrong = [int(i) for i in np.nonzero(pred != club)[0]]
+    return right, wrong
+```
+
+```python run title="The verdict"
+right, wrong = count_correct(p, CLUB)
+unknown = [i for i in range(N) if i not in KNOWN]
+print(f"GCN: {right} of {N} right, wrong: {wrong}")
+print(f"     {count_correct(p[unknown], CLUB[unknown])[0]} of the 32 it wasn't told about")
+print(f"label propagation: {count_correct(x_lp, CLUB)[0]} of {N} right")
+print(f"member 8: p = {p[8]:.2f}, joined club {CLUB[8]}.  member 2: p = {p[2]:.2f}, joined club {CLUB[2]}")
+draw(p, "The GCN's guesses (dashed ring: wrong)", wrong=wrong)
+```
+
+31 of the 32 members it wasn't told about, placed correctly from friendships alone. The one miss is member 8, the same member label propagation got wrong and the one Zachary's own method got wrong.
+
+Look at member 8's friends: members 0 and 2, who joined the instructor's club, and members 30, 32 and 33, who joined the administrator's. On friendships alone, the administrator's club is the sensible guess. According to Zachary, member 8 was a few weeks away from a black-belt exam and stayed with the instructor, a reason no friendship graph could show. Member 2 was nearly a miss too, at 0.47, with friends on both sides.
+
+<Callout kind="note" title="It didn't beat the baseline">
+The GCN scored the same as label propagation. On this graph the friendships are almost the whole story, and two rounds of averaging already use them. A GCN earns its keep when nodes have features worth learning from, such as an atom's element or an account's activity, which label propagation can't use. Always check against a simple baseline: that's chapter 1's lesson, and it still holds.
+</Callout>
+
+---
+
+<Milestone n={7} title="The learned embedding" />
+
+Each member's two hidden features, their row of $H$, are coordinates. Training moved them. If the network learned anything about the clubs, members of the same club should now sit close together, near their leader.
+
+Check that like chapter 1 would: give each member the club of whichever leader (0 or 33) is nearer in this 2-D space.
+
+```python exercise title="nearest_leader(H)" hint="d0 = np.linalg.norm(H - H[0], axis=1) is every member's distance to member 0. Do the same for H[33]. Return (d33 < d0).astype(int)."
+def nearest_leader(H):
+    # 0 if a member's row of H is closer to H[0] (the instructor), 1 if closer to H[33]
+    ...
+```
+
+```python tests
+_H = np.array([[0.0, 0.0], [0.1, 0.0], [0.9, 1.0], [1.0, 1.0]])
+_n = nearest_leader(np.vstack([_H[:1], np.zeros((32, 2)) + 0.05, _H[3:]]))
+assert _n is not None and np.shape(_n) == (34,), "return one 0 or 1 per member"
+assert _n[0] == 0 and _n[33] == 1, "each leader is nearest to itself"
+assert np.all(_n[1:33] == 0), "points at (0.05, 0.05) are closer to (0, 0) than to (1, 1)"
+assert (nearest_leader(H) == CLUB).sum() == 33, "in the trained H, the nearest leader should match the real club for 33 members"
+```
+
+```python solution
+def nearest_leader(H):
+    d0 = np.linalg.norm(H - H[0], axis=1)
+    d33 = np.linalg.norm(H - H[33], axis=1)
+    return (d33 < d0).astype(int)
+```
+
+```python run title="Before and after"
+print(f"nearest leader, before training: {(nearest_leader(H_before) == CLUB).sum()} of 34 right")
+print(f"nearest leader, after training:  {(nearest_leader(H) == CLUB).sum()} of 34 right")
+
+colours = np.where(CLUB == 1, "C1", "C0")
+fig, axes = plt.subplots(1, 2, figsize=(10, 4.2))
+for ax, M, title in [(axes[0], H_before, "hidden features before training"), (axes[1], H, "after training")]:
+    ax.scatter(M[:, 0], M[:, 1], c=colours, s=60, edgecolors="white", linewidths=0.6)
+    ax.scatter(M[KNOWN, 0], M[KNOWN, 1], s=260, facecolors="none", edgecolors="0.35", linewidths=2)
+    ax.annotate("8", M[8], xytext=(6, 6), textcoords="offset points")
+    ax.set_title(title)
+    ax.set_xlabel("hidden feature 1")
+    ax.set_ylabel("hidden feature 2")
+plt.show()
+```
+
+Before training the points are a random cloud, and the nearest leader is right for only 18 members: no better than chance. After training the two clubs have pulled apart into two groups, each around its leader, and the nearest leader is right for 33. Member 8 sits between them, closer to the administrator's group. The network turned friendships into positions, and positions are something every method in this course can use.
+
+---
+
+## You built a *graph neural network*
+
+From an edge list, you built a two-layer graph convolutional network by hand: adjacency, normalisation, forward pass, backward pass, training. Told the clubs of 2 members, it placed 31 of the other 32 correctly, and its one miss is a member whose real reason was not in the data.
+
+<Recap>
+
+- `build_adjacency` and `normalise` turn friendships into $\hat{A}$, with self-loops and $1/\sqrt{d_i d_j}$ scaling.
+- `propagate_labels` is a baseline with no learning, and on this graph it's a strong one: 33 of 34.
+- `forward` stacks two GCN layers: $H = \tanh(\hat{A}XW_1)$, $p = \sigma(\hat{A}HW_2)$.
+- `backward` is chapter 7's backward pass plus a multiplication by $\hat{A}$ for each layer.
+- Training on 2 labels spread to 34 members, because every layer shares information along the friendships.
+- The hidden features are a learned **embedding**: members of the same club end up close together.
+
+</Recap>
+
+<Stretch>
+
+- **Tell it more.** Add members 1 and 32 to `KNOWN`. Does member 8 change sides? Does member 2 become more certain?
+- **No identity.** Replace `X` with a single column of ones, `np.ones((N, 1))`, and `W1` with a 1 × 2 matrix. Now members differ only in their connections. What can the model still get right?
+- **Deeper.** Add a third GCN layer. Then try six. Watch the hidden features for over-smoothing.
+- **Untrained structure.** Skip training, draw `W1` and `W2` at random with bigger values (say, standard deviation 1), and plot $H$. Kipf and Welling showed that even an untrained GCN places this club's communities apart.
+
+</Stretch>
+
+Next chapter: no labels at all, only rewards. You'll build an agent that learns by trial and error.

@@ -1,0 +1,135 @@
+## No *answer key*
+
+Every model so far learned from examples that came with answers. The fruit sorter knew which fruits were apples. The price predictor knew each flat's price. The spam filter knew which messages were spam. A decision tree learns its questions from labelled examples too.
+
+Learning from examples with answers is called **supervised learning**. The labels supervise, like a teacher marking homework.
+
+Most data has no answers attached. A supermarket has millions of receipts, and nobody has written "student" or "family" on any of them. A music service has millions of songs and no agreed list of genres. Labelling by hand is slow and expensive, and sometimes nobody knows the right answer.
+
+**Unsupervised learning** looks for structure in examples that have no labels: groups, oddities, and simpler ways to describe the data.
+
+<Analogy title="A box of loose buttons">
+Tip a box of buttons onto a table and you'll start sorting without being told how: big ones here, small ones there, the shiny metal ones apart. Nobody gave you categories. You found them from how the buttons look. That's clustering.
+</Analogy>
+
+---
+
+## Can you *see* the groups?
+
+Each dot is one shopper: how often they visit per month, and how much they spend per visit. There are no labels. Before you press the button, count the groups you can see.
+
+<SeeTheGroups />
+
+Then switch to the songs and the random dots, and try again.
+
+<Predict
+  question="How many groups of shoppers did you count, before revealing them?"
+  min={1}
+  max={6}
+  step={1}
+  answer={3}
+  tolerance={0}
+  explain="Three: people who do one big weekly shop, people in between, and people who pop in nearly every day for a few things. You found them without any labels. Your eyes did the clustering."
+/>
+
+---
+
+## Eyes see patterns in *noise*
+
+The random dots are a warning. Many people see clumps in them, but every dot was placed at random. People are very good at finding patterns, including ones that aren't there.
+
+Algorithms have the same weakness. The method in the next lesson will split random dots into neat groups if you ask it to. So an unsupervised result is a suggestion, not a fact. You still have to check that it means something.
+
+<Callout kind="warn">
+Without labels there's no accuracy score to tell you you're wrong. Look at what a method found and ask: would I act differently for each group?
+</Callout>
+
+<UnderTheHood title="What the two kinds of learning get">
+A supervised method gets pairs $(x_i, y_i)$: inputs and the right answer for each. It learns a function $f(x) \approx y$ and is judged by how well it predicts $y$ for new $x$.
+
+An unsupervised method gets only the inputs $x_1, \dots, x_n$. It describes how they're arranged: which ones bunch together (clustering), which ones sit in empty space (anomaly detection), and which few directions explain most of the differences (dimensionality reduction). There's no $y$, so there's no single score that says it's right.
+</UnderTheHood>
+
+---
+
+## Three *jobs*
+
+Unsupervised learning does three main jobs.
+
+- **Clustering**: put similar examples into groups. Customers with similar habits, songs that sound alike, news stories about the same event. The next two lessons build a clustering method called k-means.
+- **Anomaly detection**: spot examples unlike the rest. An unusual card payment, a sensor reading from a machine that's about to fail.
+- **Dimensionality reduction**: describe each example with fewer numbers while keeping what matters. Turn 100 features into a 2D map you can look at, or store a picture with far fewer colours. That's the last lesson, and the project.
+
+<Quiz
+  question="Which of these is an unsupervised task?"
+  options={["Predicting a flat's price from 500 past sales", "Sorting 10,000 news articles into topics nobody has defined yet", "Training a spam filter on emails people marked as spam"]}
+  answer={1}
+  feedback={["The past sales come with prices: those are labels. That's supervised (it's chapter 2's project).", null, "The 'spam' marks are labels, so this is supervised (chapter 4)."]}
+  explain="Nobody has said what the topics are, so there's nothing to check against. The method has to find groups of similar articles by itself."
+/>
+
+---
+
+## The odd one *out*
+
+Here's anomaly detection with an idea you already know from chapter 1: distance. A payment is suspicious when even its *nearest* neighbour is far away. Call that distance its **oddness**.
+
+<OddOneOut />
+
+Slide the threshold. Too low, and ordinary evening payments get flagged: false alarms. Too high, and real oddities slip through. Anywhere from about 0.10 to 0.27 flags exactly the four planted oddities and nothing else.
+
+```python run title="Oddness = distance to the nearest neighbour"
+import numpy as np
+
+# (hour of the day, amount in £)
+payments = np.array([[8.1, 4.5], [8.6, 5.2], [12.9, 11.0], [13.2, 9.5],
+                     [19.0, 45.0], [18.4, 38.0], [3.4, 178.0]])
+X = payments / np.array([24, 200])          # rescale both features to 0-1
+
+diff = X[:, None, :] - X[None, :, :]        # every payment minus every other
+dist = np.sqrt((diff ** 2).sum(axis=2))     # a 7 × 7 table of distances
+np.fill_diagonal(dist, np.inf)              # ignore each payment's distance to itself
+oddness = dist.min(axis=1)
+
+for p, o in zip(payments, oddness):
+    print(f"{p[0]:>5.1f}h  £{p[1]:>6.1f}   oddness {o:.3f}")
+```
+
+The £178 payment at 3.4 in the morning has an oddness of 0.889. Every other payment is within 0.05 of a neighbour.
+
+<DeepDive title="Better oddness scores">
+Distance to the single nearest neighbour has a blind spot: two oddities next to each other vouch for each other. In the visual, the 3:24 am payment and the 11:36 am one are each other's nearest neighbours. Common fixes: average the distance to the k nearest neighbours, or compare a point's distance with how crowded its neighbours' own surroundings are (the local outlier factor, Breunig et al., 2000). Isolation forests (Liu, Ting and Zhou, 2008) take a different route: random trees isolate odd points in fewer splits than normal ones.
+</DeepDive>
+
+---
+
+## Groups are a *choice*
+
+With labels, there's a right answer. Without them, there are many reasonable answers, and which one you get depends on choices you make:
+
+- **Which features.** Group shoppers by visits and spend and you get habits. Group them by postcode and you get neighbourhoods. Same people, different groups. Chapter 1's lesson applies: the features decide what a model can see.
+- **How you measure distance.** If one feature is in pounds and another in years, the pounds can drown out the years. You'll see this go wrong in two lessons' time.
+- **How many groups.** Ask for three groups and you get three, whether the data has two or ten.
+
+<KeyIdea>
+Unsupervised learning finds *structure*, but you choose what counts as similar, and you judge whether the result is useful.
+</KeyIdea>
+
+<DeepDive title="Labels made from the data itself">
+Some of the most successful modern models sit between the two kinds. **Self-supervised learning** makes labels out of unlabelled data: hide a word in a sentence and predict it, or hide part of a photo and fill it in. No human labels anything, but the training looks supervised. Language models (chapter 16) are trained this way on huge amounts of text.
+</DeepDive>
+
+---
+
+## The *recap*
+
+<Recap>
+
+- **Supervised** learning has an answer for every training example. **Unsupervised** learning has only the examples.
+- Its three main jobs: **clustering** (find groups), **anomaly detection** (find oddities) and **dimensionality reduction** (describe data with fewer numbers).
+- Distance does a lot of the work: similar examples are close, odd ones are far from everything.
+- There's no accuracy score, so you choose the features and the number of groups, and you check the result makes sense.
+
+</Recap>
+
+Next: k-means, an algorithm that finds groups by moving a few centres until they settle.

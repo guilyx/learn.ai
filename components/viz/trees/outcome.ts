@@ -1,4 +1,7 @@
 import type { Outcome } from "@/components/showcase/types";
 
-/** Placeholder: replaced when this chapter's showcase is built. */
-export const OUTCOME: Outcome | null = null;
+export const OUTCOME: Outcome = {
+  build: "A penguin species detective",
+  result: "Names the species of penguins it has never seen, from four measurements: 109 out of 114 right.",
+  uses: ["Spotting fraudulent card payments", "Credit scoring for loans", "Mapping land cover from satellite images"],
+};

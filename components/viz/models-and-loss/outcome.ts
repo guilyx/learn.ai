@@ -1,4 +1,7 @@
 import type { Outcome } from "@/components/showcase/types";
 
-/** Placeholder: replaced when this chapter's showcase is built. */
-export const OUTCOME: Outcome | null = null;
+export const OUTCOME: Outcome = {
+  build: "A flat-price predictor",
+  result: "Picks the best of 6,161 lines and prices a flat from its size, typically within about £17k on the flats it learned from.",
+  uses: ["Estimating house prices", "Forecasting sales from a trend", "Calibrating sensors and lab instruments"],
+};

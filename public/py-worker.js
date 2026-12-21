@@ -23,6 +23,8 @@ import sys, io, os, base64, warnings, json
 os.environ["MPLBACKEND"] = "AGG"
 warnings.filterwarnings("ignore", message=".*non-interactive.*")
 warnings.filterwarnings("ignore", message=".*FigureCanvasAgg.*")
+# Matplotlib's imshow + bbox_inches="tight" in this version warns about a float parameter: harmless noise.
+warnings.filterwarnings("ignore", message=".*parameter as float.*")
 
 _learnai_themes = json.loads(r"""${JSON.stringify(THEMES)}""")
 _learnai_styled = None

@@ -1,4 +1,7 @@
 import type { Outcome } from "@/components/showcase/types";
 
-/** Placeholder: replaced when this chapter's showcase is built. */
-export const OUTCOME: Outcome | null = null;
+export const OUTCOME: Outcome = {
+  build: "A neural network, from scratch",
+  result: "Untangles two spirals that no straight line can split, getting 197 of 200 new points right.",
+  uses: ["Reading handwriting", "Recognising speech", "Spotting card fraud"],
+};

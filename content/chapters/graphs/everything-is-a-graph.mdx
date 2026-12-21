@@ -1,0 +1,158 @@
+```python setup
+import numpy as np
+
+NAMES = ["Ana", "Ben", "Cai", "Dev", "Eli", "Fay"]
+FRIENDS = [(0, 1), (0, 2), (1, 2), (1, 3), (2, 3), (3, 4), (3, 5), (4, 5)]
+```
+
+## Data made of *connections*
+
+So far your data has come in two shapes. Fruits were rows in a table: one row per fruit, one column per feature. Images were grids of pixels.
+
+Some data is neither. Who is friends with whom. Which atoms in a molecule are bonded to each other. Which roads join which junctions. Which web pages link to which. Here, what matters most is the **connections** between things.
+
+Data like this is a **graph**: a set of **nodes** (the things) and a set of **edges** (the connections, each joining two nodes).
+
+<GraphGallery />
+
+Switch between the four examples. They're all the same kind of object: dots and lines. Only what the dots and lines stand for changes.
+
+<Callout kind="note">
+"Graph" here doesn't mean a chart with axes. It's the network meaning of the word, from the branch of maths called graph theory.
+</Callout>
+
+---
+
+## Store it as a *table*
+
+A drawing is easy for you to read and useless to a computer. The usual way to store a graph is a square table of 0s and 1s called the **adjacency matrix**. It has one row and one column per node. The cell in row *i*, column *j* is 1 if *i* and *j* are connected, and 0 if they aren't.
+
+<AdjacencyEditor />
+
+Tap two people to add or remove a friendship. Watch two cells of the matrix change at once. Then tap a cell of the matrix: the drawing changes too. They're the same graph, stored two ways.
+
+---
+
+## Every edge appears *twice*
+
+Friendship goes both ways. If Ana is Ben's friend, Ben is Ana's. So the 1 in row Ana, column Ben has a twin in row Ben, column Ana. The matrix is a mirror image of itself across its diagonal, which is called being **symmetric**.
+
+The diagonal itself is all 0s, because nobody is listed as their own friend.
+
+<Predict
+  question="The starting graph has 8 friendships. How many 1s does its adjacency matrix contain?"
+  min={0}
+  max={36}
+  step={1}
+  answer={16}
+  explain="Each friendship is written down twice, once in each person's row. 8 friendships give 16 ones. That's also why the sum of all the degrees in a graph is always twice the number of edges."
+/>
+
+<Analogy title="A mileage chart">
+Old road atlases had a triangle of numbers: the distance between every pair of cities. Look up Leeds and York, or York and Leeds: same number, so printing the full square would repeat everything. An adjacency matrix is that square, with 1 for "connected" instead of a distance.
+</Analogy>
+
+---
+
+## Count the *friends*
+
+The number of edges touching a node is its **degree**. Dev has 4 friends, so Dev's degree is 4. In the matrix, a node's degree is the sum of its row.
+
+Degree will matter all through this chapter. A node with 17 neighbours and a node with 1 neighbour can't be treated the same way when they gather information from their neighbours.
+
+Write the function that turns a list of edges into an adjacency matrix. Each edge is a pair of node numbers, like `(0, 1)` for Ana and Ben.
+
+```python exercise title="adjacency(n, edges)" hint="Start from np.zeros((n, n)). For each pair (i, j) in edges, set A[i, j] = 1 and also A[j, i] = 1."
+def adjacency(n, edges):
+    # return an n × n array with 1 wherever two nodes are joined, 0 elsewhere
+    ...
+```
+
+```python tests
+_A = adjacency(6, FRIENDS)
+assert _A is not None and np.shape(_A) == (6, 6), "adjacency(6, FRIENDS) should return a 6 × 6 array"
+assert _A[0, 1] == 1 and _A[1, 0] == 1, "Ana (0) and Ben (1) are friends, so A[0, 1] and A[1, 0] should both be 1"
+assert np.array_equal(_A, _A.T), "the matrix should be symmetric: set A[j, i] as well as A[i, j]"
+assert _A.sum() == 16, f"8 friendships should give 16 ones, got {_A.sum()}"
+assert np.all(np.diag(_A) == 0), "nobody is their own friend, so the diagonal should be all 0"
+assert adjacency(3, []).sum() == 0, "with no edges, every cell should be 0"
+```
+
+```python solution
+def adjacency(n, edges):
+    A = np.zeros((n, n))
+    for i, j in edges:
+        A[i, j] = 1
+        A[j, i] = 1
+    return A
+```
+
+```python run title="Degrees and neighbours"
+A = adjacency(len(NAMES), FRIENDS)
+print(A.astype(int))
+print()
+for name, d in zip(NAMES, A.sum(axis=1)):
+    print(f"{name}: degree {int(d)}")
+print()
+print("Dev's friends:", [NAMES[j] for j in np.nonzero(A[3])[0]])
+```
+
+`A.sum(axis=1)` adds up each row: every node's degree in one line. `np.nonzero(A[3])` finds the columns where Dev's row has a 1: Dev's neighbours.
+
+---
+
+## What each node *knows*
+
+Edges are half the story. Each node usually carries data of its own too: a list of numbers called its **node features**, like a fruit's weight and sweetness in chapter 1.
+
+| Graph | A node's features might be |
+| --- | --- |
+| Friends | age, how often they log in, which groups they've joined |
+| Molecule | which element the atom is, its charge |
+| Roads | the current traffic speed at that junction |
+| Web | the words on the page |
+
+Stack every node's features as rows and you get a familiar table, the **feature matrix** $X$: one row per node, one column per feature. A graph dataset is that table plus the adjacency matrix $A$, which says which rows are connected.
+
+<Quiz
+  question="A graph has 50 nodes, and each node has 8 features. What shapes are its adjacency matrix A and its feature matrix X?"
+  options={["A is 50 × 50, X is 50 × 8", "A is 50 × 8, X is 50 × 50", "A is 8 × 8, X is 50 × 8", "Both are 50 × 8"]}
+  answer={0}
+  feedback={[
+    null,
+    "Swapped. A has one row and one column per node. X has one row per node and one column per feature.",
+    "A is about connections between nodes, so it needs a row and a column for each of the 50 nodes.",
+    "A pairs every node with every other node, so it's square.",
+  ]}
+  explain="A is node-by-node (50 × 50). X is node-by-feature (50 × 8). Row i of both describes the same node."
+/>
+
+<UnderTheHood title="Directions and weights">
+Two common variations:
+
+- **Directed** graphs. A web page can link to another without a link back. Then $A_{ij} = 1$ means "i points to j", and the matrix is no longer symmetric.
+- **Weighted** graphs. Roads have lengths; friendships can be strong or weak. Store the weight in the cell instead of a 1. The karate club data in this chapter's project comes with weights too: the number of different settings in which two members spent time together. We'll ignore them and keep only who is connected.
+</UnderTheHood>
+
+<DeepDive title="One graph, many matrices">
+Number the nodes in a different order and you get a different matrix for the same graph. Swapping two nodes swaps their rows *and* their columns: $A' = PAP^\top$ for a permutation matrix $P$. Six nodes can be numbered in $6! = 720$ ways.
+
+So a model for graphs must not care which order you numbered the nodes in. For a per-node answer it must be **permutation equivariant** (relabel the input, and the outputs get relabelled the same way). For a whole-graph answer it must be **permutation invariant** (same output whatever the order). A dense network fed the flattened matrix is neither. That's the design constraint behind everything in this chapter.
+
+Real graphs are also **sparse**: almost every cell is 0. A social network with a billion users would need $10^{18}$ cells as a dense matrix. Libraries store an edge list instead and never build $A$ in full.
+</DeepDive>
+
+---
+
+## The *recap*
+
+<Recap>
+
+- A **graph** is a set of **nodes** joined by **edges**: friendships, molecules, road maps and links between pages are all graphs.
+- The **adjacency matrix** $A$ has a 1 in row $i$, column $j$ when $i$ and $j$ are joined. For two-way edges it's symmetric.
+- A node's **degree** is its number of edges: the sum of its row.
+- **Node features** form a table $X$, one row per node. A graph dataset is $X$ plus $A$.
+
+</Recap>
+
+Next: how a node can learn something about itself by listening to its neighbours.

@@ -2,6 +2,18 @@
 
 A minimal, visual, hands-on course in AI. Learners go from "what is a model?" to transformers and LLMs through short step-by-step lessons, interactive visuals, quick checks, real Python in the browser, and a project at the end of every chapter.
 
+Sixteen chapters in five acts, each a step in one story:
+
+| Act | Field | Chapters (project) |
+| --- | --- | --- |
+| I · Machines that learn | Machine learning | 1 Learning from examples (fruit sorter) · 2 Models & loss (price predictor) · 3 Gradient descent (a line that fits itself) · 4 Classification (spam filter) · 5 Decision trees & forests (penguin species) · 6 Finding structure (colour palette extractor) |
+| II · Brains made of maths | Neural networks | 7 Neural networks (untangle the spiral) · 8 Backpropagation (a tiny autograd engine) |
+| III · Grids and graphs | CNNs & GNNs | 9 Seeing with convolutions (edge detector) · 10 Training a CNN (handwriting reader) · 11 Graph neural networks (karate club split) |
+| IV · Machines that act | Reinforcement learning | 12 Learning from rewards (escape the maze) · 13 Deep RL (balance the pole) |
+| V · Machines that talk | Language models | 14 Words as vectors (semantic search) · 15 Attention & transformers (attention from scratch) · 16 Large language models (mini RAG) |
+
+Every project has a live demo of its finished version on the Showcase page (`/showcase`), the chapter page and its hand-in page, with a result measured from the project's own solution.
+
 Lessons adapt to three levels: **Explorer** (new to AI), **Builder** (has used it) and **Researcher** (knows a lot). It's one lesson with collapsible depth: analogies, under-the-hood mechanics and maths deep dives open by default for the matching level.
 
 ## Stack
@@ -39,7 +51,8 @@ components/lesson/               step player, gates, completion screen
 components/mdx/                  lesson building blocks (quiz, lenses, project…)
 components/code/                 Python runtime, code cells, notebook
 components/viz/kit/              shared parts for interactive visuals
-components/viz/<chapter>/        each chapter's visuals
+components/viz/<chapter>/        each chapter's visuals, plus outcome.ts and Showcase.tsx (its project's finished demo)
+components/showcase/             outcome cards, panels and the demo registry
 lib/mdx/                         MDX pipeline (remark-lesson turns fences into steps/cells)
 lib/progress.ts, lib/sync.tsx    learner progress (localStorage, synced to the account when signed in)
 lib/db/                          Drizzle schema + connection (Postgres, or embedded PGlite locally)

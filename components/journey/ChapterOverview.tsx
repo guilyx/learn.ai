@@ -5,6 +5,8 @@ import clsx from "clsx";
 import { ACTS, CHAPTERS, LEVELS, lessonId, type ChapterMeta } from "@/content/curriculum";
 import { useHydrated, useLevel, useProgress } from "@/lib/progress";
 import { chapterStats } from "./Journey";
+import { OUTCOMES } from "@/components/showcase/outcomes";
+import { OutcomePanel } from "@/components/showcase/OutcomePanel";
 
 export function ChapterOverview({ chapter: ch, available }: { chapter: ChapterMeta; available: string[] }) {
   const ready = new Set(available);
@@ -18,6 +20,8 @@ export function ChapterOverview({ chapter: ch, available }: { chapter: ChapterMe
   const next = CHAPTERS.find((c) => c.number === ch.number + 1);
   const startIdx = CHAPTERS.findIndex((c) => c.slug === LEVELS[level].start);
   const skippable = level !== "explorer" && ch.number - 1 < startIdx;
+  const outcome = OUTCOMES[ch.slug];
+  const project = ch.lessons.find((l) => l.kind === "project");
 
   return (
     <div className="mx-auto max-w-3xl px-5 pt-12 sm:px-8 sm:pt-16">
@@ -66,6 +70,17 @@ export function ChapterOverview({ chapter: ch, available }: { chapter: ChapterMe
           </span>
         </div>
       </div>
+
+      {outcome && project && (
+        <div className="mt-12 animate-fade-up [animation-delay:120ms]">
+          <OutcomePanel
+            chapter={ch.slug}
+            project={project.title.replace(/^Project:\s*/, "")}
+            outcome={outcome}
+            projectHref={ready.has(lessonId(ch.slug, project.slug)) ? `/learn/${ch.slug}/${project.slug}` : undefined}
+          />
+        </div>
+      )}
 
       <ol className="mt-14 space-y-2.5">
         {ch.lessons.map((l, i) => {

@@ -1,0 +1,374 @@
+## Project: Colour *palette* extractor
+
+<Brief
+  goal="Use k-means, written by you, to pull the main colours out of an image and redraw it with only those."
+  time="25 min"
+  skills={["NumPy arrays", "k-means", "Choosing k", "Measuring error"]}
+>
+
+Designers often build a colour scheme from a photo: the deep blue of the sea, the sand, the green of a hill. You'll automate it. Every pixel is three numbers (red, green, blue), so every pixel is a point in a 3D colour space. Similar colours sit close together, and k-means can group them. Each group's centre is one colour of the palette.
+
+</Brief>
+
+The cells share memory, like a notebook. Run them in order. The hidden setup cell paints a 120 × 80 sunset with NumPy, from gradients, a disc and a few sine-wave hills, so everyone gets exactly the same picture.
+
+```python setup
+import numpy as np
+import matplotlib.pyplot as plt
+
+def _ramp(t, stops):
+    # piecewise-linear colour gradient: stops are (position, (r, g, b)) with values 0-1
+    t = np.clip(t, stops[0][0], stops[-1][0])
+    out = np.zeros(t.shape + (3,))
+    for (s0, c0), (s1, c1) in zip(stops, stops[1:]):
+        f = (t - s0) / (s1 - s0)
+        seg = np.stack([a + (b - a) * f for a, b in zip(c0, c1)], axis=-1)
+        out = np.where((t >= s0)[..., None], seg, out)
+    return out
+
+def _blend(base, colour, amount):
+    return base + (np.array(colour) - base) * amount[..., None]
+
+def make_sunset(w=120, h=80):
+    u, v = np.meshgrid((np.arange(w) + 0.5) / w, (np.arange(h) + 0.5) / h)
+    aspect, horizon = w / h, 0.6
+    sky = [(0.0, (0.15, 0.12, 0.35)), (0.28, (0.55, 0.22, 0.48)), (0.45, (0.93, 0.42, 0.38)), (0.6, (1.0, 0.78, 0.45))]
+    img = _ramp(v, sky)
+    su, sv, sr = 0.68, 0.56, 0.1                                  # the sun
+    d = np.sqrt(((u - su) * aspect) ** 2 + (v - sv) ** 2)
+    img = _blend(img, (1.0, 0.85, 0.55), 0.55 * np.exp(-(d * d) / 0.03))
+    img = np.where((d < sr)[..., None], np.array((1.0, 0.95, 0.72)), img)
+    for cv, cu, cw, ch in [(0.2, 0.3, 0.22, 0.025), (0.3, 0.78, 0.18, 0.02), (0.38, 0.18, 0.14, 0.018)]:
+        c = 1 - ((u - cu) / cw) ** 2 - ((v - cv) / ch) ** 2       # thin clouds
+        img = np.where((c > 0)[..., None], _blend(img, (0.98, 0.6, 0.55), np.clip(c * 2.5, 0, 0.85)), img)
+    hill = 0.5 + 0.03 * np.sin(u * 9.0 + 1.0) + 0.015 * np.sin(u * 23.0) + 0.2 * np.exp(-((u - su) / 0.13) ** 2)
+    far = (v > hill) & (v < horizon)
+    img = np.where(far[..., None], _ramp(v, [(0.45, (0.5, 0.24, 0.45)), (0.6, (0.36, 0.16, 0.36))]), img)
+    sea = _ramp(v, [(horizon, (0.62, 0.32, 0.46)), (1.0, (0.13, 0.1, 0.3))])
+    glint = (np.abs(u - su) * aspect < 0.11 * (1.15 - (v - horizon) * 1.6)) & (np.sin(v * 140.0) > 0.1)
+    sea = np.where(glint[..., None], _blend(sea, (1.0, 0.8, 0.5), np.full(v.shape, 0.8)), sea)
+    img = np.where((v >= horizon)[..., None], sea, img)
+    land = v > 0.68 + 0.9 * (u - 0.08) ** 2                       # the headland
+    img = np.where(land[..., None], _ramp(v, [(0.6, (0.2, 0.1, 0.22)), (1.0, (0.07, 0.05, 0.12))]), img)
+    return np.floor(np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8)
+
+sunset = make_sunset()
+
+def show(images, titles):
+    fig, axes = plt.subplots(1, len(images), figsize=(3.6 * len(images), 2.7))
+    for ax, im, t in zip(np.atleast_1d(axes), images, titles):
+        ax.imshow(im)
+        ax.set_title(t)
+        ax.axis("off")
+    plt.show()
+
+def show_palette(pal):
+    fig, ax = plt.subplots(figsize=(7, 1.3))
+    left = 0
+    for colour, share in pal:
+        ax.barh(0, share, left=left, height=1, color=np.array(colour) / 255)
+        ax.text(left + share / 2, -0.62, f"{share:.0%}", ha="center", va="top", fontsize=10)
+        left += share
+    ax.set_xlim(0, 1)
+    ax.set_ylim(-1.3, 0.5)
+    ax.axis("off")
+    plt.show()
+```
+
+---
+
+<Milestone n={1} title="Meet the image" />
+
+An image is a 3D array: rows, columns, and three colour values per pixel, each from 0 to 255.
+
+```python run title="The sunset"
+print("shape:", sunset.shape, " type:", sunset.dtype)
+print("top-left pixel (r, g, b):", sunset[0, 0])
+print("different colours:", len(np.unique(sunset.reshape(-1, 3), axis=0)))
+show([sunset], ["120 × 80 pixels"])
+```
+
+80 rows, 120 columns, 3 colours: 9,600 pixels using 886 different colours. Smooth gradients need a lot of slightly different shades.
+
+k-means wants a table with one row per point. Turn the image into a 9,600 × 3 table: one row per pixel, columns red, green and blue. Make the values floats, because centres will land between whole numbers.
+
+```python exercise title="to_points(img)" hint="img.reshape(-1, 3) keeps the last axis (the 3 colours) and folds rows and columns into one. Then .astype(float)."
+def to_points(img):
+    # (height, width, 3) image -> (height * width, 3) array of floats
+    ...
+```
+
+```python tests
+_p = to_points(sunset)
+assert _p.shape == (9600, 3), f"expected 9600 rows and 3 columns, got {_p.shape}"
+assert _p.dtype == float, "convert to float with .astype(float)"
+assert list(_p[0]) == [41, 31, 90], "row 0 should be the top-left pixel"
+assert list(_p[120]) == list(sunset[1, 0]), "row 120 should be the first pixel of the second image row"
+```
+
+```python solution
+def to_points(img):
+    return img.reshape(-1, 3).astype(float)
+```
+
+```python run title="Pixels as points"
+points = to_points(sunset)
+print(points.shape)
+print(points[:3])
+```
+
+---
+
+<Milestone n={2} title="Assign every pixel" />
+
+k-means needs starting centres. In the lesson you started from random points, and saw that an unlucky start can get stuck. A palette tool should give the same answer every time, so here's a start with no randomness in it: sort the pixels from darkest to brightest and take k of them, evenly spaced. The starts are spread from shadows to highlights.
+
+```python run title="Starting centres, spread by brightness"
+def start_centres(points, k):
+    order = np.argsort(points.sum(axis=1), kind="stable")    # darkest first
+    picks = order[((np.arange(k) + 0.5) * len(points) / k).astype(int)]
+    return points[picks].copy()
+
+print(start_centres(points, 4))
+```
+
+Now the assign step, the same as in the lesson but with three columns instead of two. For every pixel, find the nearest centre. Squared distance is enough: the nearest centre is the same either way.
+
+```python exercise title="assign(points, centres)" hint="diff = points[:, None, :] - centres[None, :, :] has shape (n, k, 3). Square it, .sum(axis=2) to get an (n, k) table of squared distances, then .argmin(axis=1)."
+def assign(points, centres):
+    # return an array with, for each point, the index of its nearest centre
+    ...
+```
+
+```python tests
+_c = np.array([[0.0, 0, 0], [255.0, 255, 255]])
+_p = np.array([[10.0, 20, 30], [200.0, 220, 250], [100.0, 100, 100]])
+assert list(assign(_p, _c)) == [0, 1, 0], "dark pixels should join the black centre, bright ones the white one"
+_starts = start_centres(points, 4)
+_l = assign(points, _starts)
+assert _l.shape == (9600,), f"expected one label per pixel, got shape {_l.shape}"
+_d = ((points[:, None, :] - _starts[None, :, :]) ** 2).sum(axis=2)
+assert np.all(_d[np.arange(9600), _l] == _d.min(axis=1)), "every pixel should be assigned to its nearest centre"
+```
+
+```python solution
+def assign(points, centres):
+    d2 = ((points[:, None, :] - centres[None, :, :]) ** 2).sum(axis=2)
+    return d2.argmin(axis=1)
+```
+
+---
+
+<Milestone n={3} title="Move the centres" />
+
+Each centre moves to the average colour of its pixels. If a centre ends up with no pixels at all, leave it where it was (you can't average nothing).
+
+```python exercise title="update(points, labels, centres)" hint="Start from new = centres.copy(). For each j, members = points[labels == j]. If len(members) > 0, set new[j] = members.mean(axis=0)."
+def update(points, labels, centres):
+    # return a new array of centres: the mean of each group's points
+    ...
+```
+
+```python tests
+_p = np.array([[0.0, 0, 0], [10.0, 10, 10], [200.0, 0, 0]])
+_new = update(_p, np.array([0, 0, 1]), np.array([[1.0, 1, 1], [9.0, 9, 9], [50.0, 50, 50]]))
+assert np.allclose(_new[0], [5, 5, 5]), "centre 0 should move to the mean of its two pixels, (5, 5, 5)"
+assert np.allclose(_new[1], [200, 0, 0]), "centre 1 should move onto its only pixel"
+assert np.allclose(_new[2], [50, 50, 50]), "centre 2 has no pixels: it should stay where it was"
+_old = np.array([[1.0, 1, 1], [9.0, 9, 9], [50.0, 50, 50]])
+update(_p, np.array([0, 0, 1]), _old)
+assert _old[0, 0] == 1.0, "don't change the centres you were given: work on a copy"
+```
+
+```python solution
+def update(points, labels, centres):
+    new = centres.copy()
+    for j in range(len(centres)):
+        members = points[labels == j]
+        if len(members) > 0:
+            new[j] = members.mean(axis=0)
+    return new
+```
+
+---
+
+<Milestone n={4} title="Run k-means" />
+
+Put the pieces together. Start from `start_centres`, assign, then repeat: update, assign again, and stop as soon as no pixel changes group (or after `max_steps` rounds, as a safety net).
+
+```python exercise title="kmeans(points, k, max_steps=50)" hint="centres = start_centres(points, k); labels = assign(points, centres). Then in a loop: centres = update(...); new_labels = assign(...); if np.array_equal(new_labels, labels): break; labels = new_labels. Return centres, labels."
+def kmeans(points, k, max_steps=50):
+    # return (centres, labels)
+    ...
+```
+
+```python tests
+_c, _l = kmeans(points, 2)
+assert _c.shape == (2, 3), f"expected 2 centres with 3 colours each, got {_c.shape}"
+assert _l.shape == (9600,), "expected one label per pixel"
+assert np.array_equal(assign(points, _c), _l), "when k-means stops, assigning again should change nothing"
+assert sorted(np.bincount(_l).tolist()) == [3323, 6277], f"with k = 2, expected groups of 6277 and 3323 pixels, got {sorted(np.bincount(_l).tolist())}"
+```
+
+```python solution
+def kmeans(points, k, max_steps=50):
+    centres = start_centres(points, k)
+    labels = assign(points, centres)
+    for step in range(max_steps):
+        centres = update(points, labels, centres)
+        new_labels = assign(points, centres)
+        if np.array_equal(new_labels, labels):
+            break
+        labels = new_labels
+    return centres, labels
+```
+
+```python run title="Six colours"
+centres, labels = kmeans(points, 6)
+print(np.round(centres).astype(int))
+```
+
+Six rows, six colours: the centres of the six groups of pixels. Next, turn them into a palette.
+
+---
+
+<Milestone n={5} title="The palette" />
+
+A palette is more useful with the biggest colours first. Return a list of `(colour, share)` pairs, sorted from the largest share to the smallest. Round each colour to whole numbers and make it a tuple, like `(102, 50, 104)`. The share is the fraction of pixels in that group.
+
+```python exercise title="palette(centres, labels)" hint="counts = np.bincount(labels, minlength=len(centres)). Loop j over np.argsort(-counts) and build (tuple(int(v) for v in np.round(centres[j])), counts[j] / len(labels))."
+def palette(centres, labels):
+    # return [((r, g, b), share), ...], biggest share first
+    ...
+```
+
+```python tests
+_pal = palette(np.array([[10.4, 20.6, 30.0], [200.0, 0, 0]]), np.array([1, 1, 1, 0]))
+assert _pal[0] == ((200, 0, 0), 0.75), f"the colour with 3 of 4 pixels should come first with share 0.75, got {_pal[0]}"
+assert _pal[1][0] == (10, 21, 30), "round each colour value to a whole number"
+assert all(isinstance(v, int) for v in _pal[1][0]), "colour values should be plain ints"
+_pal6 = palette(centres, labels)
+assert len(_pal6) == 6, "one entry per centre"
+assert abs(sum(s for _, s in _pal6) - 1) < 1e-9, "the shares should add up to 1"
+assert all(a[1] >= b[1] for a, b in zip(_pal6, _pal6[1:])), "sort from the biggest share to the smallest"
+```
+
+```python solution
+def palette(centres, labels):
+    counts = np.bincount(labels, minlength=len(centres))
+    return [(tuple(int(v) for v in np.round(centres[j])), counts[j] / len(labels)) for j in np.argsort(-counts)]
+```
+
+```python run title="The sunset's palette"
+pal = palette(centres, labels)
+for colour, share in pal:
+    print(colour, f"{share:.0%}")
+show_palette(pal)
+```
+
+Purples dominate: the upper sky, the hills and the sea are all shades of violet, and the headland is nearly black. The two warm colours, the orange sky and the pale glow around the sun, cover about 22% of the picture between them.
+
+---
+
+<Milestone n={6} title="Redraw with k colours" />
+
+Now repaint the image: every pixel takes its centre's colour. This is called **posterising**, after printed posters that use a few flat inks.
+
+```python exercise title="recolour(labels, centres, shape)" hint="centres[labels] gives one colour per pixel, shape (9600, 3). Round it, turn it into np.uint8, then .reshape(shape)."
+def recolour(labels, centres, shape):
+    # return a uint8 image of the given shape, each pixel painted with its centre's colour
+    ...
+```
+
+```python tests
+_img = recolour(np.array([0, 1, 1, 0]), np.array([[10.4, 0, 0], [0, 0, 250.6]]), (2, 2, 3))
+assert _img.shape == (2, 2, 3), f"expected shape (2, 2, 3), got {_img.shape}"
+assert _img.dtype == np.uint8, "images for imshow should be uint8 (use .astype(np.uint8))"
+assert list(_img[0, 0]) == [10, 0, 0] and list(_img[0, 1]) == [0, 0, 251], "each pixel should get its centre's colour, rounded"
+_poster = recolour(labels, centres, sunset.shape)
+assert len(np.unique(_poster.reshape(-1, 3), axis=0)) == 6, "with k = 6 the redrawn sunset should use exactly 6 colours"
+```
+
+```python solution
+def recolour(labels, centres, shape):
+    return np.round(centres[labels]).astype(np.uint8).reshape(shape)
+```
+
+```python run title="886 colours, or 6"
+poster = recolour(labels, centres, sunset.shape)
+show([sunset, poster], ["original: 886 colours", "k-means: 6 colours"])
+```
+
+The shapes all survive. The smooth gradients turn into bands, like contour lines on a map.
+
+---
+
+<Milestone n={7} title="How many colours?" />
+
+To compare values of k you need a number for "how different does it look?". Use the **average colour error**: the average absolute difference between the original and the redrawn image, over every pixel and every channel. It's in the same 0–255 units as the pixels.
+
+```python exercise title="colour_error(img, poster)" hint="Convert both to float first (uint8 maths wraps around below 0). Then np.abs(a - b).mean()."
+def colour_error(img, poster):
+    # average absolute difference per channel, on the 0-255 scale
+    ...
+```
+
+```python tests
+_a = np.array([[[10, 20, 30]]], dtype=np.uint8)
+_b = np.array([[[13, 20, 24]]], dtype=np.uint8)
+assert colour_error(_a, _a) == 0, "an image compared with itself has no error"
+assert abs(colour_error(_a, _b) - 3.0) < 1e-9, f"|10-13| + |20-20| + |30-24| = 9 over 3 channels should give 3.0, got {colour_error(_a, _b)}"
+assert abs(colour_error(_b, _a) - 3.0) < 1e-9, "the error shouldn't depend on the order (did uint8 subtraction wrap around?)"
+assert abs(colour_error(sunset, poster) - 8.42) < 0.05, f"for k = 6 expected about 8.42, got {colour_error(sunset, poster):.2f}"
+```
+
+```python solution
+def colour_error(img, poster):
+    return np.abs(img.astype(float) - poster.astype(float)).mean()
+```
+
+```python run title="Compare k = 2 to 8"
+errors = {}
+posters = {}
+for k in range(2, 9):
+    c, l = kmeans(points, k)
+    posters[k] = recolour(l, c, sunset.shape)
+    errors[k] = colour_error(sunset, posters[k])
+    print(f"k = {k}: average error {errors[k]:5.1f} out of 255")
+
+plt.figure(figsize=(6, 3))
+plt.plot(list(errors), list(errors.values()), marker="o")
+plt.xlabel("k (colours)")
+plt.ylabel("average error")
+plt.show()
+show([posters[2], posters[4], posters[8]], ["k = 2", "k = 4", "k = 8"])
+```
+
+An elbow again. Two colours leave an error of 24.4: the picture becomes dark and light. Four colours bring it down to 11.5. After that each extra colour helps less: 8.4 at k = 6, 7.5 at k = 8. At k = 6 the pale glow around the sun gets a colour of its own, which is why the showcase uses six.
+
+---
+
+## You built a *palette extractor*
+
+From a grid of pixels, you wrote every part of k-means yourself, used it to find an image's main colours, redrew the image with only those, and measured what it cost.
+
+<Recap>
+
+- An image is a table of points in colour space: one row per pixel, one column per channel.
+- `assign` and `update` are the whole of k-means. `kmeans` repeats them until nothing changes.
+- Starting from evenly spaced brightnesses makes the result the same every run.
+- `palette` sorts the centres by how many pixels they won. `recolour` posterises the image.
+- `colour_error` puts a number on the trade-off: the 886-colour sunset becomes 6 colours with an average error of about 8 out of 255.
+
+</Recap>
+
+<Stretch>
+
+- **PCA on colours.** Run PCA (previous lesson) on `points`. What does the first component point along? (For most photos it's close to brightness.) Plot every pixel on PC1 and PC2, coloured by its own colour.
+- **Random starts.** Replace `start_centres` with k random pixels and run it five times with different seeds. Do you always get the same palette? Keep the run with the lowest total squared distance.
+- **Speed.** Fit the centres on a random sample of 1,000 pixels, then `assign` all 9,600 once. How much does the palette change?
+- **Your own image.** Draw a scene of your own with NumPy gradients and shapes, and find its palette.
+
+</Stretch>
+
+Next chapter: neural networks, where a model learns its own features instead of being handed them.

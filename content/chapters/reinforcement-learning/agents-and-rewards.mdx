@@ -1,0 +1,228 @@
+## No answer *key*
+
+Almost everything in this course so far learned from a pile of examples. Fruit came with labels. Flats came with prices. Even the clustering in chapter 6, which had no labels, worked on a fixed set of data that someone collected first.
+
+Now think about learning to play a game. Nobody hands you a list of positions with the right move written next to each one. You make a move, the game goes on, and at some point you win or lose. That's all the feedback you get.
+
+Learning from that kind of feedback is called **reinforcement learning**, or RL. Something tries actions, gets a score now and then, and gradually works out which actions pay off.
+
+<Analogy title="Teaching a dog a trick">
+You can't explain "sit" to a dog. You wait until it happens to sit, then give it a treat. Over many tries, the dog works out which of the things it did earned the treat. The treat is the reward. The dog never sees an answer key. It sees treats.
+</Analogy>
+
+---
+
+## Play it *yourself*
+
+Here's a tiny world made of squares. You're the magenta disc. Every move costs you 1 point. There are two prizes: a small one worth 2 and a big one worth 10. Reaching either ends the game. The ✗ is a trap: it costs 10 points and sends you back to the start.
+
+<RlGridPlay />
+
+Play a few times. Try going for the small prize, then the big one. Bump into a wall on purpose. Can you reach the best possible score of 6?
+
+---
+
+## The *loop*
+
+What you just did has a shape that every RL problem shares. Two players take turns:
+
+- The **agent** is the one that learns and decides. That was you.
+- The **environment** is everything else: the world and its rules.
+
+Each turn, the agent sees the **state** (here, which square it's on) and picks an **action** (one of four moves). The environment answers with a **reward** (a number, like −1 or +10) and the **next state**. Then it all repeats.
+
+<RlLoop />
+
+The rule the agent uses to pick actions is called its **policy**. "Always go right" is a policy. "Do whatever the person tapping the arrows does" is a policy too. The goal of RL is to find a policy that collects as much reward as possible.
+
+<KeyIdea>
+An agent sees a state, picks an action, and gets back a reward and a new state. *Learning* means finding a policy that earns more reward.
+</KeyIdea>
+
+<UnderTheHood title="The environment in code">
+
+An environment is a function that takes the current state and an action, and returns what happens. This is the whole world you played:
+
+```python
+def step(state, action):
+    r, c = state
+    dr, dc = MOVES[action]               # up, right, down or left
+    nr, nc = r + dr, c + dc
+    if not (0 <= nr < 4 and 0 <= nc < 6) or grid[nr, nc] == "#":
+        return state, -1, False          # bump: stay put, pay 1
+    if grid[nr, nc] == "T":
+        return START, -10, False         # trap: back to the start
+    if grid[nr, nc] == "g":
+        return (nr, nc), 2, True         # small prize, game over
+    if grid[nr, nc] == "G":
+        return (nr, nc), 10, True        # big prize, game over
+    return (nr, nc), -1, False           # an ordinary move
+```
+
+It returns three things: the next state, the reward, and whether the game is over. Popular RL libraries such as Gymnasium use the same shape: `env.step(action)` hands back the next observation, the reward and whether the episode has ended, plus a little extra.
+
+</UnderTheHood>
+
+---
+
+## One game, one *episode*
+
+One game, from the start until a prize ends it, is called an **episode**. Your score for an episode is the total of all the rewards you collected along the way.
+
+Here's an agent with the worst possible policy: it picks a move at random every time. The world is already set up in this lesson's code, with the `step` function from above.
+
+```python setup
+import numpy as np
+
+WORLD = [
+    "...S..",
+    ".#g#.#",
+    "......",
+    ".#.#TG",
+]
+grid = np.array([list(row) for row in WORLD])
+START = (0, 3)
+MOVES = [(-1, 0), (0, 1), (1, 0), (0, -1)]   # up, right, down, left
+ARROWS = "↑→↓←"
+
+def step(state, action):
+    r, c = state
+    dr, dc = MOVES[action]
+    nr, nc = r + dr, c + dc
+    if not (0 <= nr < 4 and 0 <= nc < 6) or grid[nr, nc] == "#":
+        return state, -1, False
+    if grid[nr, nc] == "T":
+        return START, -10, False
+    if grid[nr, nc] == "g":
+        return (nr, nc), 2, True
+    if grid[nr, nc] == "G":
+        return (nr, nc), 10, True
+    return (nr, nc), -1, False
+```
+
+```python run title="A random agent plays one episode"
+rng = np.random.default_rng(26)
+
+state = START
+score = 0
+for t in range(1, 101):
+    action = int(rng.integers(4))                     # the policy: pure chance
+    next_state, reward, done = step(state, action)    # the environment answers
+    score += reward
+    print(f"{t:>2}  state {state}  action {ARROWS[action]}  reward {reward:>3}  next state {next_state}")
+    state = next_state
+    if done:
+        break
+
+print("score:", score)
+```
+
+It wanders for 18 moves, falls in the trap once, and finally stumbles onto the small prize with a score of −24. Change the seed in `default_rng(26)` to watch other episodes.
+
+```python run title="How good is random, on average?"
+rng = np.random.default_rng(1)
+scores = []
+for episode in range(1000):
+    state, score = START, 0
+    for t in range(100):
+        state, reward, done = step(state, int(rng.integers(4)))
+        score += reward
+        if done:
+            break
+    scores.append(score)
+
+print(f"average score over 1,000 random episodes: {np.mean(scores):.1f}")
+```
+
+About −32. You can do much better, and you did: the best route scores 6. The rest of this chapter is about an agent that gets from −32 to 6 on its own.
+
+---
+
+## Learning from a *score*
+
+How is this different from learning from labelled examples? Three ways.
+
+- **No answer key.** When you moved left, nobody said "wrong, you should have gone right". You only got −1, the same as for any other ordinary move.
+- **Rewards come late.** The +10 arrives at the end, after five moves. Which of those moves deserves the credit? All of them, a bit. Working that out is called the **credit assignment problem**.
+- **Your actions choose your data.** A model in chapter 2 learned from whatever flats it was given. An agent that never walks right never finds out about the +10.
+
+<Quiz
+  question="Which of these is most naturally a reinforcement learning problem?"
+  options={[
+    "Sorting photos into cats and dogs, using 10,000 labelled photos",
+    "Teaching a robot arm to stack blocks, scoring each attempt by how high the tower gets",
+    "Grouping customers by what they buy, with no labels at all",
+    "Predicting tomorrow's temperature from the last ten years of weather",
+  ]}
+  answer={1}
+  feedback={[
+    "Every photo comes with the right answer. That's learning from labelled examples, like most of this course.",
+    null,
+    "No labels, but also no actions and no rewards. That's finding structure in a fixed dataset, as in chapter 6.",
+    "The past weather is a fixed set of examples with known answers. Nothing the model does changes the weather.",
+  ]}
+  explain="The robot has to try things, its own actions decide what happens next, and the only feedback is a score after each attempt. Nobody can write down the right motor command for every moment."
+/>
+
+<DeepDive title="The formal version: Markov decision processes">
+
+RL problems are usually written as a **Markov decision process** (MDP): a set of states $S$, a set of actions $A$, transition probabilities $P(s' \mid s, a)$, a reward function $R(s, a, s')$ and a discount factor $\gamma$ (lesson 3). Our world is deterministic: each $(s, a)$ leads to exactly one $s'$.
+
+"Markov" means the next state and reward depend only on the current state and action, not on the history before them. That's what lets the agent decide using the current state alone. If the state leaves out something that matters (a hidden card, the speed of a ball in a still photo), the problem is only partially observable, and the agent may need memory.
+
+A policy $\pi(a \mid s)$ gives a probability for each action in each state. The goal is the policy with the highest expected return. Sutton and Barto's *Reinforcement Learning: An Introduction* (2nd edition, 2018, free online) is the standard textbook for everything in this chapter.
+
+</DeepDive>
+
+---
+
+## Careful what you *reward*
+
+The reward is the only thing the agent is told about what you want. So it will chase exactly that number, whether or not that's what you meant.
+
+In 2016, OpenAI trained an agent on a boat-racing game, CoastRunners. The score went up when the boat hit targets along the course. The agent found a lagoon where three targets kept reappearing. It went round and round hitting them, crashing and catching fire, and never finished the race. It still scored higher than human players. This is called **reward hacking**: doing well on the reward without doing the task.
+
+<Callout kind="warn" title="Design rewards for the result, not the method">
+Reward what you actually want (finishing the race, reaching the exit) rather than something you hope goes along with it (hitting targets, moving fast). In our world, the −1 per move is what makes short routes better than long ones. Take it away and wandering around costs nothing.
+</Callout>
+
+<Quiz
+  question="A cleaning robot gets +1 each time its camera sees a clean floor. What might go wrong?"
+  options={[
+    "Nothing. A clean floor is exactly what we want.",
+    "It might learn to point its camera at a spot that's already clean, or cover the camera, instead of cleaning.",
+    "It will clean too thoroughly and waste electricity.",
+  ]}
+  answer={1}
+  feedback={[
+    "The reward is about what the camera sees, not about the floor. Those can come apart.",
+    null,
+    "Possible, but that isn't what the reward encourages. Look at what's being measured.",
+  ]}
+  explain="The robot is rewarded for a picture of a clean floor, not for cleaning. Hiding the mess from the camera earns the same reward for less work. A very similar example, a robot that closes its eyes so it sees no mess, appears in a well-known 2016 paper, Concrete Problems in AI Safety (Amodei and others)."
+/>
+
+---
+
+## The *recap*
+
+| Word | Meaning | In our world |
+| --- | --- | --- |
+| **Agent** | The learner and decision-maker | The magenta disc |
+| **Environment** | Everything else: the world and its rules | The grid, walls, prizes and trap |
+| **State** | What the agent sees right now | Which square it's on |
+| **Action** | A choice the agent can make | Up, right, down or left |
+| **Reward** | A number sent back after each action | −1, +2, +10 or −10 |
+| **Episode** | One game, from start to finish | Start until a prize |
+| **Policy** | The agent's rule for picking actions | "Go right, then down…" |
+
+<Recap>
+
+- In reinforcement learning, an agent learns by acting and getting rewards, not from labelled examples.
+- The loop: see a state, pick an action, get a reward and a new state. Repeat.
+- Rewards can come late, so the agent has to work out which earlier actions earned them.
+- The agent chases the reward you give it, so design rewards for the result you actually want.
+
+</Recap>
+
+Next: before learning a whole route, a simpler puzzle. How do you find the best of five slot machines without wasting all your coins?
