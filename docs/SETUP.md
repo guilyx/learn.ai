@@ -38,6 +38,8 @@ E2E_DATABASE_URL=postgres://localhost/learnai_e2e E2E_PROD=1 npm run test:e2e
 
 ## Deploying to Vercel
 
+**First deploy? Follow [DEPLOY.md](DEPLOY.md), step by step.** This section is the short version.
+
 1. **Import the repo** in Vercel. The build command is picked up from `vercel-build`: it runs database migrations, then `next build`.
 2. **Add a database.** Vercel → Storage → add **Neon** (Postgres) from the Marketplace and connect it to the project. That sets `DATABASE_URL`. Any Postgres works; use the pooled connection string.
 3. **Set environment variables** (Production, and Preview if you want previews to work):

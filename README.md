@@ -70,4 +70,4 @@ Read [docs/CONTENT_GUIDE.md](docs/CONTENT_GUIDE.md). Chapter 1 is the reference 
 - In-app notifications: a header bell with reminders, your week, finished chapters and news, pop-ups for what arrives while you're on the site, and per-kind Email / In app switches.
 - `/admin` for admins: learners, a step-by-step content funnel, email log and system status.
 
-Setup, environment variables and deploying to Vercel: [docs/SETUP.md](docs/SETUP.md).
+Setup and environment variables: [docs/SETUP.md](docs/SETUP.md). Deploying to Vercel, step by step: [docs/DEPLOY.md](docs/DEPLOY.md).
