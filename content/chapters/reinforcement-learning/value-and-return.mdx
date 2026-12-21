@@ -1,0 +1,240 @@
+## Now or *later*?
+
+Back to the gridworld. From the start square there are two sensible plans:
+
+- **Small prize**: left, then down. Two moves: −1, then +2. Total: 1.
+- **Big prize**: right, down, down, right, down. Five moves: four −1s, then +10. Total: 6.
+
+Adding up, the big prize wins easily. But adding up treats a point you get five moves from now as exactly as good as a point you get right now. Is it?
+
+Often it isn't. A reward now is certain. A reward later might never arrive: the episode might end, the world might change, your plan might go wrong. So RL usually counts future rewards for a little less than present ones.
+
+```python setup
+import numpy as np
+
+WORLD = [
+    "...S..",
+    ".#g#.#",
+    "......",
+    ".#.#TG",
+]
+grid = np.array([list(row) for row in WORLD])
+START = (0, 3)
+MOVES = [(-1, 0), (0, 1), (1, 0), (0, -1)]   # up, right, down, left
+
+def step(state, action):
+    r, c = state
+    dr, dc = MOVES[action]
+    nr, nc = r + dr, c + dc
+    if not (0 <= nr < 4 and 0 <= nc < 6) or grid[nr, nc] == "#":
+        return state, -1, False
+    if grid[nr, nc] == "T":
+        return START, -10, False
+    if grid[nr, nc] == "g":
+        return (nr, nc), 2, True
+    if grid[nr, nc] == "G":
+        return (nr, nc), 10, True
+    return (nr, nc), -1, False
+```
+
+---
+
+## The *return*
+
+Pick a number between 0 and 1, called the **discount factor** and written γ (the Greek letter gamma). A reward that arrives one move later counts γ times as much. Two moves later, γ × γ. Three moves later, γ³. And so on.
+
+The total of the discounted rewards is called the **return**:
+
+$$
+G = r_1 + \gamma\, r_2 + \gamma^2 r_3 + \gamma^3 r_4 + \dots
+$$
+
+In words: take the rewards in the order they arrive, shrink each one by another factor of γ, and add them up.
+
+<RlRouteReturns initialGamma={0.9} />
+
+With γ = 0.9, the +10 at the end of the long route counts as 10 × 0.9⁴ = 6.56. Take off the four −1s, discounted too, and the route is worth 3.12. The short route is worth −1 + 2 × 0.9 = 0.80. The big prize still wins. Now slide γ down and watch the +10 shrink.
+
+```python exercise title="discounted_return(rewards, gamma)" hint="Loop with enumerate: the k-th reward (counting from 0) is multiplied by gamma ** k. Add them all up."
+def discounted_return(rewards, gamma):
+    # rewards: a list, in the order they arrive
+    # return r0 + gamma * r1 + gamma**2 * r2 + ...
+    ...
+```
+
+```python tests
+assert abs(discounted_return([-1, -1, -1, -1, 10], 0.9) - 3.122) < 1e-9, f"the +10 route with gamma = 0.9 should be worth 3.122, got {discounted_return([-1, -1, -1, -1, 10], 0.9)}"
+assert discounted_return([-1, -1, -1, -1, 10], 1.0) == 6, "with gamma = 1 nothing is discounted, so the +10 route is worth 6"
+assert discounted_return([-1, 2], 0.0) == -1, "with gamma = 0 only the first reward counts"
+assert discounted_return([], 0.9) == 0, "no rewards should give a return of 0"
+```
+
+```python solution
+def discounted_return(rewards, gamma):
+    return sum(r * gamma ** k for k, r in enumerate(rewards))
+```
+
+```python run title="Which route is better?"
+to_small = [-1, 2]
+to_big = [-1, -1, -1, -1, 10]
+
+for gamma in [0, 0.5, 0.75, 0.8, 0.9, 1.0]:
+    a = discounted_return(to_small, gamma)
+    b = discounted_return(to_big, gamma)
+    better = "+10" if b > a else "+2" if a > b else "tie"
+    print(f"gamma = {gamma:<4}  +2 route: {a:6.2f}   +10 route: {b:6.2f}   better: {better}")
+```
+
+Somewhere between γ = 0.75 and γ = 0.8, the answer flips. Below that, the agent is too impatient to walk five moves for the big prize.
+
+---
+
+## Why *discount*?
+
+There are three good reasons, and they all point the same way.
+
+- **The future is uncertain.** Something may go wrong before you get there. γ = 0.9 is like saying "there's a 10% chance each move that the game ends early".
+- **Sooner is better.** Discounting makes the agent prefer the quicker of two routes to the same prize.
+- **The sums stay finite.** Some tasks never end, like keeping a room at the right temperature. Without discounting, the total reward could grow forever, and you couldn't compare two plans. With γ below 1, it can't.
+
+The value of γ is a choice you make, like the learning rate in chapter 3. Values around 0.9 to 0.99 are common.
+
+<Analogy title="Money now or money later">
+Would you rather have £100 today or £100 in a year? Most people take it today. You could save it and earn interest, and who knows what happens in a year. To make you wait, the later offer has to be bigger. Discounting is the agent's version of that.
+</Analogy>
+
+<Quiz
+  question="An agent uses γ = 0. What does it care about?"
+  options={[
+    "Only the very next reward",
+    "All future rewards equally",
+    "Nothing at all, because everything is multiplied by 0",
+    "Only the reward at the end of the episode",
+  ]}
+  answer={0}
+  feedback={[
+    null,
+    "That's γ = 1: nothing is discounted.",
+    "The first reward is multiplied by γ⁰, which is 1, so it still counts in full. Everything after it counts for 0.",
+    "That's closer to the opposite. With γ = 0, anything after the next move counts for nothing.",
+  ]}
+  explain="γ⁰ = 1, so the next reward counts in full. γ¹, γ², ... are all 0, so nothing after it matters. A γ = 0 agent grabs whatever pays best right now."
+/>
+
+<DeepDive title="How big can a return get?">
+
+If every reward is at most $r_{\max}$, the return is at most
+
+$$
+r_{\max}\,(1 + \gamma + \gamma^2 + \dots) = \frac{r_{\max}}{1 - \gamma}
+$$
+
+by the geometric series. With γ = 0.9 that's $10\,r_{\max}$; with γ = 0.99, $100\,r_{\max}$. So $1/(1 - \gamma)$ works as a rough "horizon": how many moves ahead the agent effectively looks. Rewards much further away than that barely count.
+
+For tasks that always end (like ours), γ = 1 is allowed too, as long as every policy you care about reaches the end. Undiscounted returns are then plain totals.
+
+</DeepDive>
+
+---
+
+## The value of a *square*
+
+So far we've scored routes. An agent needs something more useful: a score for where it is right now.
+
+The **value** of a square is the return you can expect from it, if you make the best moves from there on. Write it $V(s)$, for state $s$. A square right next to the +10 has a high value. A square in the far corner has a low one. A square next to the trap isn't punished for being near it, as long as the best move steps away.
+
+<RlValueGrid initialGamma={0.9} />
+
+With γ = 0.9, the start square is worth 3.12, exactly the return of the +10 route, because that's the best plan from there. Follow the arrows from any square and you trace the best route.
+
+Now slide γ down. Below about 0.76, the start square's arrow swings left, towards the +2: walking to the big prize no longer pays. At γ = 0, most squares can't see any prize at all: every move looks like −1, and only squares next to a prize have a preference.
+
+<KeyIdea>
+The value of a square is the *return* you can expect from it if you play well from there. Once you know the values, the best move is easy: step towards the most valuable neighbour.
+</KeyIdea>
+
+---
+
+## The Bellman *idea*
+
+How do you work out all those values? There's a neat shortcut, found by Richard Bellman in the 1950s.
+
+The value of a square = the reward for the best move, plus γ times the value of the square that move lands on.
+
+You don't need to look at whole routes. Each square only needs to look one move ahead and trust its neighbours' values.
+
+<Predict
+  question="With γ = 0.9, what is the value of the square directly above the +10, at (2,5)?"
+  min={0}
+  max={10}
+  step={0.1}
+  answer={10}
+  tolerance={0.05}
+  explain="Its best move is down, onto the prize. That pays +10 and ends the episode, so there's nothing after it to discount: the value is 10. The square to its left, (2,4), is worth −1 + 0.9 × 10 = 8. Check both in the visual above."
+/>
+
+That suggests an algorithm. Start with every value at 0. Then sweep over the squares, updating each one with the Bellman rule using its neighbours' current values. Repeat until nothing changes. This is called **value iteration**.
+
+<RlValueGrid initialGamma={0.9} sweeps />
+
+Step through the sweeps. After one sweep, every square has learned that a move costs 1, and only the squares next to a prize know about it. Each sweep, the good news spreads one square further back. After 7 sweeps at γ = 0.9, the values stop changing.
+
+<UnderTheHood title="The Bellman equation">
+
+For our deterministic world, where move $a$ from square $s$ always lands on $s'$ with reward $r$:
+
+$$
+V(s) = \max_a \big[\, r(s, a) + \gamma\, V(s') \,\big]
+$$
+
+with $V = 0$ after the episode ends. If moves are random (a slippery floor), you average over where each move might land:
+
+$$
+V(s) = \max_a \sum_{s'} P(s' \mid s, a)\,\big[\, r(s, a, s') + \gamma\, V(s') \,\big]
+$$
+
+Value iteration turns the equation into an update: compute the right-hand side with the current $V$, store it as the new $V$, repeat.
+
+</UnderTheHood>
+
+<DeepDive title="Value iteration in code, and why it works">
+
+```python run title="Value iteration"
+def value_iteration(gamma, sweeps=100):
+    V = np.zeros((4, 6))
+    for _ in range(sweeps):
+        new = np.zeros((4, 6))
+        for r in range(4):
+            for c in range(6):
+                if grid[r, c] in ".S":
+                    new[r, c] = max(reward + (0 if done else gamma * V[s2])
+                                    for s2, reward, done in (step((r, c), a) for a in range(4)))
+        V = new
+    return V
+
+print(np.round(value_iteration(0.9), 1))
+```
+
+Walls, prizes and the trap show 0: the agent never stands on them.
+
+The update is a **contraction**: applying it to any two guesses of $V$ brings them closer together by at least a factor γ (in the largest difference over squares). So from any starting guess, value iteration converges to the one solution of the Bellman equation, and the error shrinks by γ per sweep. Bellman wrote this up in *Dynamic Programming* (1957).
+
+There's a catch. Value iteration calls `step` for every square and every move. It needs the rules of the world: where every move leads and what it pays. A real agent, dropped into an unknown maze, doesn't have them. It only has its own experience. That's the problem Q-learning solves, in the next lesson.
+
+</DeepDive>
+
+---
+
+## The *recap*
+
+<Recap>
+
+- The **return** is the sum of future rewards, each discounted by another factor of **γ**.
+- γ near 0 makes an agent impatient. γ near 1 makes it plan far ahead.
+- The **value** of a state is the return you can expect from it, playing well.
+- **Bellman's idea**: value = best (reward + γ × value of the next state). Values spread backwards from the rewards.
+- **Value iteration** applies that rule over and over, but it needs to know the rules of the world.
+
+</Recap>
+
+Next: learning values from experience alone, with no map, using a table of guesses called Q.

@@ -6,6 +6,7 @@ import clsx from "clsx";
 
 const LINKS = [
   { href: "/learn", label: "Journey", mobile: true },
+  { href: "/showcase", label: "Showcase", mobile: false },
   { href: "/plan", label: "Plan", mobile: false },
   { href: "/playground", label: "Playground", mobile: false },
 ];

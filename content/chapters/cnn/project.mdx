@@ -1,0 +1,466 @@
+## Project: a *handwriting reader*
+
+<Brief
+  goal="Build a convolutional neural network from scratch in NumPy and train it to read handwritten digits."
+  time="35 min"
+  skills={["NumPy", "Convolution", "Max pooling", "Softmax", "Mini-batch training", "Confusion matrices"]}
+>
+
+You have 1,000 handwritten digits to learn from and 300 more to test on, each 8 × 8 pixels. You'll write every layer of the network from this chapter's lessons, run real backpropagation through it, and train it until it reads digits it has never seen. The backward pass is given to you, written out, so you can see how it uses your code.
+
+</Brief>
+
+The cells share memory, like a notebook. Run them in order.
+
+```python setup
+import numpy as np
+import matplotlib.pyplot as plt
+import zlib, base64, time
+
+# 1,300 digits from the UCI optical digits dataset (Alpaydin & Kaynak, 1998; CC BY 4.0):
+# 64 pixels (0–16) and a label per digit, compressed.
+_DIGITS = "c-nM*iI(Izu4_n^Y{}aE|6e;I06HS;^t^NDWmi>Zq^*Su2!fwa7}v-C-!&t?j*Ks#=fIcaxqCnCYs<BN_P4h*+Wv>opB6vo=M%?`@4Sb8@YD|$eBkvwk9~i7Vrms1P<rPF%!Chk3Vxz2{Ob5z`hY73eZbmJke{CJx&LC0d@uWk@$7HiA8;@KP59M)^oq}`dbQ8PcRE+#A7{#Ce`496{M5MLVAzv=Zu?F9W!h8u1WQjA+vEq82VX*K`0}i@zw8eWlP`Te{0&-?&-7Qh3zqX49e*`zYPMXl@0Y?FO#VdYm&iBzTs@?dueMgf2Yiw(-rZAKc(P}&+WATRXS|aArtk?%8`-oU{K&K(d)9M*U^{Hr@g~up03UG78}HCcw9o(460on~IQ33di@M+8I_%Y-XK<@W=RtTTw-@`~o{m*K)1{MfYCDov_p_Qk@cuKF)7}AJ`!jeRo|}uv@85ss@2UE}qfdUok@$_POk0C;eQx`WM=Oi_bsdAJ`g7V2*E4*up-0=Rw*Mw~z1lrHe^c3K+|K@|+6nCOv$t!%+J0C2pmCPLMeF?B@E*nM$T-6Gv!6P{ZP#o68oWzPMc1q9(%{76Z5j{h-k``M{@_(R7xnl&`ibd3snsm|E(G2RT({Nicf?iCv2Ra$bPca^K0I6J^nKJB-M_wa`E7^SKC`x_PtU&xYcI&CI#~V$jeoQ^%=>=x7u~wXnVY&7b7oyCzI*uS7UhKx9M1^&fO6w9^!vo4;*|1QRsN>^SwZ))W7#6E?_Q$4JNw(?z3{u|x@<er{(WsfM4I;ccB%HuU-tKb+c`VWe3&wRQMc`SR=;qd@cZgY$<{8Loxp#b+Q-1_8}$k_Za5fY4V>&@%X>Up#p{~$&*Hrn!|qVUg}=GW7fg(<&RpfRM@fBO4sK&uC!XZQW!OL0f;~afwhn$!dJ;aPOd5uBpQ>SNvI1;YT$B5ie0TR>aRb|mnU7#U6rVedfzQP!pD8t7!;fC+un)4onGddAeEbo3U%T#am${z$+PJ3s`RoSl|GU=UHD5U5`=H}hKbN1tpd-dt-#_?td*-~)LAQGwDpz~%t5A5qmfLCj`*S~nd8B9Z4n>*wk8S$L{#X5ORM|$el>2Ds%bqc|g$?)5GY|8TY0LO^vGd8gw*5KNz-2n&XT$!s%RYKP9***ulWR4#_=h~me6XK;4I6ynevh<YsqFvR*Sr_{JaLRN?0)Pt=i6rWdg%Tp8ckfL_T7d4`T29w*R%H%yRd)2Zg6=jd_~S-&_ekI55E5&{K_M7J0{HaVRi<qYscWivC=-Dk8bIG+Tw)$|KS_%hF9FLjsuHRFO$f-GUOcP2JBMZwj0}(Hu%PQPTPlovwxb!xfmBT>~GIW`+VrhPi-In-R^G57TDMskM_%2(t%6(#=GJN<IJ$7Wn2~uA%38xa?{u@9=mg1C(Oh-?6z$`Q}NDg?r2D+Okd4Hg&9M~Js-B4*!h8Fi)##9mg~~Pr&K0a8@H&{TRu#l4lePsC+WCW`y8EaIPG}Mh4T{5bnD_Ltn$9)h3Dg@NsDqg6PvS_EQZXe4~uX;wPSzs{t4_)@8KJKC77nkZM(6bccO{gOVNUErPcuZRT7;k?SzG(4MsW5GA2CHf!iEHl`VaZC}Y}M;t5xH+od{iQt`>xD7^3?a38O|xUe6O`SDPaT%`O>n2C$HLr?}$?ePGQ;ZvH3p6$Tdw;s2iNHG{5!#*HP?#kY?gXam`wPSC5=a>x^X<ydK6Gzv$&$ch(zyZ4!W81tAo}2B-vYwT{`95XDb4m;+_PH@<cn>Vvwvl!M({mnfmANMA8<xTBUzg6hJxZlRNV<2O@4~P7wtWg$LxkdX=GgyS-A;5fpW&9()*X3$ZpaZIyIQsLwm&V}%iQ;l5O6Kmj$BXPyPqiBql5fx(-UDT;c#ldite`pQ=AvL(?#dmF9ydIcVllnzJI&>!QlJDNA2w{dgL1x$-;5_o4yup(lK#VcO(&%81SWzPKS^>p7CCGJS;-#T!S@ngwH!g`v%)fvpko~y1jos@qh^@XWQPY7+XH|3^=Pd>?h+bnVzNtfF;<rtQXkMR_0~4ipDoRqcK|R3lU21Q;T-%Yn7c@+622I2)BIM74<8*+UF#4325in6_C{2Gc9=<WGoh_X1L6{+>PJdPQHnqApFM>7v429rpjaPbmP!=B8CnY&L7Wl+OlugJnaD8qr$^jNTdVndB?%a6nJYbg*o)fQGS5mx&HaOS1HgNGvSzzjA0&1VfBr)4?9{<c1|oRsLPfrpB5yU9h!KB{p@C5ZGUlM_EKBKaIAV@bz_yGNjzYmo2iXG2~J{=nSZnQQQ&OX>R1c=z`|IrBTih554Ne=OLl%&#bTRn?sj&*zqyz>-}@ByqmQopTRc4TxISVLv%GR2fCWCIoR7AV2k0tOUeKIQ*ar~bm|NekVo6u&jE&m`gE7yfbH$`OGUIh$_Br`^+Z0|*zVC_fd?y%)jXyhfU;G3v-oB-scO@aB*olpqxKO%X*Ydq2`xSY8XV-!3ilLXq{Z%>CHn|RtEWX%2nRu3&s;zDs=QK;S&sF5N5s=6-D98RdKH;=iDL62P9yv2K!k=5amFe8;Z_ec>^|G(QvU&ufb;1a5$L3jH@mtD+Ip`kpQ%kvl2AIRK#BI_EKR5mSj0K<6uN(d#)8vICAlcekM?&gyK9>91-}It%A%8uV{hR`gUgm_u*?|HqQTZVB*^9J)^NB@d{8t&q+4mq|ycaym90)~rfT>qg7C=98(S9Q<8_1dW`RxxpQ1H0k_s#vnr4ZI$G1!+%z^THm@1?`FigPmPiQ6~ALGX9)dr}bcmSuhc*cMiM-*33}y^RRNuI;Z%<&&0XtG?g5B4CCS-UmVla63Dlyz?imwDbazWPb`C(E?3=$E`QJ+Z$wI{kKQcyH%X&9sObZ_RrDZ>XY-IV{+Lu(xu(4Fb4LZ@Pc8vo(Uu)Tp<GU$c4AGApWrbwfol;9y=mxJh=6NnaC4~!S*xlcpn{zlV7GF-^dpj0jD9}AD-R#(VbATwXJ+L{OQ<+rSE&1w&Agl*gkf0k+K_6ElE-~9gv@fa^v6aga^V6%B|<(5u2sr1468RFqK^K9G%-gWF*zLyh?5?+RF_|P_y96-uVh1T;=zx&{sFIJc%C#kU>u_Ghjb$xYD);@QK?Y;@-zL-;+(NeD{I>+Se2TkHXcA>ux`A9C{V*a0-0IM+nAtAO~+V@8UKV%#Dty6DOk_Xxg?b9ELN+v2*Vd?1V5Fzm)csXTXN-2aL>MBhu_`NFr_B8vG4QnQMID(=2ypsM84>ug2{=g@o0~AGkXYgoQdVs>fh*e(NgaV`&+%(eWYznTIg2*(!GB=mVK+*bziTE}aO=&di`H7Wu-DN8MbF6mY$5zv<ctX<1-{OS#<zfT|CjG7fq9HAs7V5DyFi)Akn^;mV;~!t^ej!{J`$Ky3<w^%EX-o%I2u^WBe=NBaH2id6Tb2UBe1cE~<p8#m;Q55xX_*H-)np!-p8!peNGoo_6?k^Mak{NM@Ou`>T2z~jzOiu*E81nM8q99dw%$-yo>rA+{mp$iXs_!B820ZbX67`8jXDwJj0yq(+5Pw=Wcc6z;O<Oy>GL3g2X+3vM~y|xSRqn*ITfP;=Ce2{bRNR#ovj<phx>ZOzW>!2=p5E&f(%QxWU`B5zW;ZoT<D0s(-=ejb{#4;ai-gG<xp=~HjxAIhky5mL0{pQJveUJ=@e#6`kO;iuRDvmMfI`@VX0|<-tiH8wN<x$@D33hrL`GOEPd!pgnC+}<sRtl=ISk_!Rqv*TE<4@Xm_l5&D7}o_s7vbckyKjYgm8L5{a{;kzK|xXQOXM)oRWAAkyc3@sI1Mq;y0D!);>I>^*T-MHhKGAYwHSuF5xZoINb8P+RKA9U_}woAx(`wSVglH2|C}YPbSw(Ku@u3JH4_hHe_qNj<XCij(;Nijm`B(nJiw9mD?Zr&HxOtZ5G*eb9B=3oeh^Is9F7+CLS$>-6(rYt?SWM8l;FgrDRZy#i2wkG{qD>U_aY9IR+xXrHgMb0PSzXK`QJjv#fUQj60eB&myUjZ{QBz+D%R+@ft=ex?K}r6S?vQ8BkVy<L(umWl8H}xD%N1<$8^&d3J(P*2)A``7wcjQbPqo3ad?m|ILQHQ3w04I6PNI+4f7h?*lm-|5*dVwSL}VsNouu`z$B!m%vdf03%y@WNG3g1>38@+5Ixnf`cW~*a_|JD9e4tCDS?q`IGK6wf5s)cFGad~C59gc2i^r1;TgDPd3rkW(6OXc6q$S~7Aaj=r1{ug$yh`l)rm{B-8c}-ZJj@NV!mPfzfIxs@Bx@q9ZS&2-VQp|%HSsEHUA{vUKW;rXm#-*;viV{mIrKK_tP%8d0zX?hMi=yS^DoCH*Sj#la~<FxKG`m#L~%3X)%uoX7@vD-1wkERj(Ny=!s#_>e{;(cwPI%Fj(T;P8_Apyc*N2s0yZS$I0l5zq$=3o=HLSjyoD5v=76_k?5fqknG<`#Ouj3eXV>!l5Ou^R{<KI!`=@W`mRMB?igSbuaib}S@3N@4qV-ios+<n&%=<1RlL|&LsETs8aIEB<@Gw8eT8ttt%BN7XNsz|MIc!gA6emee;=WW>+w?Tei+tu7aq;(gSKUsrPCjHw$|jmtG=4`hKIrJx}OI7y?ro`aJW#q+^>q-Ni6IBrp)iLvRCNKuH#<YY#Uz7!D8K7x}M<;*Kp#ll!vf$mP`+su<qf+`6sv9sW_0$?HM}`*c=hz+|iza>i<4S4m35zf#nAdFpJ`lSmeo7Dg+cKAoIO`Fj*kkgdcSdiV}(T_$A{a=7At<$4K~qb7iE{`$E*`WC;X_V@Oe6HYhdKtKei;f+N`9mdx#+?_O1vSZ-DC6+7)%Y6{3q%p0$ztgifq6Y<IRdB|J<&aV_uyeKm>)I9B^o_rQ_pF0%B>h1##tSpDjJYXpId9dAY$a{FK{L!WJD9rZJ%y93)%6)b?tN^$zq&ZUrHbW<hxN^F2rW3P0Lt^2o_Cexm=USB8@Icjd6B_Gg%Iddh<7LF|k??&nkLW1=7)*HLtlzABZws^y(fM`jpQWJe8*uU$Ujl$WLNe;WC9z9q&lt=}PF$w*2=E6?|LD>7G4RyaGZ)>au{{0PBe((T>qv-vcJ@^eTj7zqFJAIY7^Rp5uMC`Mmg{&+CkS;Kkj?A5-|8J6ATu>uUZ|>L*?)zV>9Y1M#-iCz{!?qiC(e^WP=zI{JK}h7&8*~le9MeGM*sXN7P5rL=uGyj2#`d|WN-rktVZmW41~92Zy=4s5*NKSPI$E4Ao|<K-vVV=_iw>FF2^-mX$Rwn{Rx696G0eko2mxePhe4j@~d8i{6540*oHrs$y|{0<6`x~Qpp9Ja9=@e_)g`B16)1u@*Gy3EjzDV2+DF#_aFYzhihZdwqgzfKlhoMvbKFYnIWhuNF?He5-V)sq(K0JiSh(el`60Mxl#4q0RjGfA3Ng9T{pemT(%^qd{vf%dm~nP+_vq-BGgC-glRy%oiQUz<?&&7E-Mo6G!cn~@f>>NE}T54;lasUC(ruvcwJFAbLFe`pu~gpCHu$@<2QDCraFR|gl&TQP@+(2T#3rGqF3n3+J<;4Gb@#mNy(M|qBtSRvjjy8%iVh%{bd)?hU#`RZ#<s+ATO<OHTvRNi_Pwkp}Iqb%t;q#MLAZsA1CoRmNI!u>F&=iOx07Aw47QOBFhgj<87QU>js%v-8o*4lng<l@kWHYGhx8N#`?i|8T}%&t>}h(&O9zgS#z=4hgCAp+{}R2E?M8tNB6pUp+TnXe16h{>l=Ls|3#0pP~KgDqu2%osmk`ks2qf5q0Nb!Xyy+nMh=MU<5_Wy?bad+tIPAo-{K!(pu&(EM$5Lq5<xRS=1gsg?XuYRTe!c!?_6Y!$js-KSX&WZ@KjJ+ELb>E%d;~@lMDc1be@<r#Aw_Z>tJCD{DbT<oLFHy62dPG$4B75Xr%!mc1C)xMSQdt&u_MV$)AKKryTX~EbaxIO}Te%lNY9k?0}N-M+dV!&H@k+6?8u8bLSsy)){i?;Ub51(Ydyf@EZbXMkf&^ofm+!+tN*ZRn+|`(A+l&Mfy6c`vJN2G-pzL7e!Ff`FwPD94LNt(uBs?K?-KJapW$;Qc<Wn{M+cl_O^2^<eL;z?^}#enyw=%nZ~88Sl;+e+x_cuIxvId!=RJ!MzU=ZHfoo1`8>n8J%}#(5HI1u4JiBG86-Lwf$T>^>igt~`&|jr8T)jKcF0S6ou2;lI@gYzC#=~>NZLmw5nEd#abVk2ZhAx6CN$6B0Qk(BJ6HE4&=lOFbuUopo_9xk2I~vA=tMhCAgI<pv^XFOqC8A*e-M<PCp}h~SMYM-t&@0ht#nX%PIjox%l8}%&xQyu0b#$L#2fp(PaxpB9g5>Oh2+VRlmGUi$JHqTNB1mdi4f%0Km5fc$Iwr_$^PJFXUlksqDDVX13d_V5QN!}MmQ&xr8JI-VGtzhD8NuvXt-xO3ZSeV69d3@%tn{f{(U%xLIg3A(R4lLO3k3C7;yE!!L}$m`xbT(nJnIKa6Ad%+g`g0*EUwOx8HZ`F+AsR0IR?M!D?XOqL$7gZy1hbDUACh{lN9DH;d@T-3ZFPwz*&S{+80N1F0{FZrjx%-cK_CUp&l*9>ft@Bo|lIDctwzCDTLut<-g=td_x>Pqzi#u@yL3sC>s?DowCQ2C;3iqJ2h0?SparKH?01jLfSNi7jH-W(4)VYgnL(ypfcu?fO_xNaUX+$4ZWL%lH-4qXQ`q1!w_2fONC%LT^48IX7mZSQiqn#G~Lqn%Rjsl92&ddC>Otg)_Z9G5*|FfzPwz9%?Mn-8)dg1fSRebuDyCc!{q(B!8L-^MnOX_^k31Y-_OpkY8b&LBAQrrAy(M=L-T9(wcYcEEBDUXvi6{mrhPoxTXViDeE8l`j!h0yAoDVUIiX!%t_m*()(3eFxdIv6~EyA=W^<I@;LDxC<nJe)6*+o^1O%dzqvLeYJfK~6?8{%dSGtpTpIy{@XSB;(JV&X4*IUe`=0vvA$jgcuS^R%h==DBK|wfn;`zuw@En|%vLW^%+_2`=*oFNHWJFnrlGg90;mOM9=L!UIe)C|B*)BMfu64o$r5<r&%bdlo<#BxzPn`K2*>7;cA7$)|h)S%9pPg3irbF7{BU9k9lO0}&$VaK>0gDA1EZa3w;$l2R$)4_r9#LvQr4B8@CK~!PkaQL9;<+xbbYHUX%L`V{62-l5k#wLJlx;+H%flm<9rj7$ct)-L-j4W76QIeX;V&M-1nzH>=R!+HcO=UJh$JI=nC}C(Rv=6TOcW20qk*<5c@~3J@3s@q+GG#F$+~#k_6NWd>{~vxXw5nLx{k^VA4VQ~(b8$RQ6bX)c0!%|%?*q;GXr3{GDfzT89ry740+QM50-efS=H=Rz6gp=L}l|@5k!__K91_V)jw4KtvZC9`k|`{hx?}CPW55KN^T72#gu5MPr<z26Ug=eS!d_1$jY2PV5|=h)AH|T1iZPqhEA8`2xivFt1?ix?stFO@wCsksLx!cswoVgxfXkO8bj6eu)wvm`a+Io5s#$WIVgBkJ1N_HfB_+5ja~1HYf!}gV;jM7#I{stB94?B<NAKa<G0<Y|NpN=w-)(AC<MiJ)P|S6djM-I_9=s(l9r8Cxq1cChK3a;s^77_3mq)<eOzJoQ#r8|hpL59A=Wk<j9p^w2l0bSR@aVLMpkEruvE~(pN7(=8A>D`J0Mj-!VabZyF&YhZr^huFEr@Z8rrNHP>?T<Ho@Ur;$}F`8FL09Y@7LE707L<fapCrAXW`-U}BHI1Spb^5pp`^X8c9(!6mj6?NvY2NVhp=-Ed#Wj!^gP@Qv3zVX)Jg-582uz3)-{>1^9^6)IkN+7ZS}dh^Efwpx*Qf}^<a(z?PAS<A1)rTW4#l~XMSYw?N-F@v7qVq%)tv?Lo9QaGStmGKCM3ryMwpi=FSyrG?74Q#aWSXG=6<{B!KYM4S2kSu;PC+fwyUpVn|x@&VLeSX9;RX<ar6|SnO=HzjI7T+LLKgzJW;VfbeE~0sZubkKtv}10%|Ks#l4EY<D;w@>v5!SUn_jbi^<;mL`EgJ(&yp8KJz7(PH+-q~Hr1%JC@)EA+BLDD=pzb=m*|*DI;C(Z7-YmKI#8tM-V|}T0d_b|<iLHY(Lv<y-!`*12(rAakI2;)BOoqzVbs?TKwh&q~j@Os5G}6ex40Nd(#5OxAy+!mFMS-^#<|&W&4aHducJ>MnRMTqxVS&bfcyT9NecrS%tU)Bnnoq#l{xH4Uf5FIO2RNktbYi1HxzA|C?Q4q{D_PsLd<yw(Y!Zg;O82M7&u<4+9uBVqZ?-rx5{SCM#o3;!qcBlVGi{9kDRviZ<}Z2FNuNaLPX*iC-q5k^bkoxCV~12I5t~OY^vvj}5*2@YG@`Qk@x*W&cF;mcO|}}_yckTAo(U%!%<cb2nZdr2IscMJcJPHRf{UDs<TP_#=k3vG;y!fNb9vP_^PTo9*U0TNA9wD5Mu4&ZheV_hoR3{Sn5WlxtA5j4!4e`J_ZhxX$w2OMh}`uW-R>pR+p&4?tbSX2$4?~kjh?S<o-2^eZLb&h4~{7;lKSEk@e{$C4B7C!o?nFFI2f%L_`13;3xZ|~WU%P#;sMO_rOfI~FEQmhgCy&J7NN;$B=EA<nuqG|B!ksbugm`j0P133Sd~WX@4&9*fwp$D&a4oX*_8NwE**e`yf3n9Uce$kw=qNATgVm3qHmw%;lF4IGaJey<1JQLWr{o&Q{HV<<Rsg-4MBzhJ9h;>qIFgP#R-+BYqrdu;lK*j8Jvsf8%?%XucS)sKxW6PXvw-nvBa6(1|`_L8_0u8)On$d!HY#&mA!mPgy+ynT;G1-!rwe+TO@6HFF2QQ(Qm{@G{fQaLMIPSRXlrTmYye1*r7%2>g{`UWE*}j)|(`qL)dy5BKe(S2eaML{e&@Zc%P33=6p~m?hY&7HlynoxiX=I@RKl{+YDd0eAZTME!y6fB9FCm@5q`ynn7>H7oX{c(nAnk5Flv>2ZZPPwu|ucMCJL1qU{fjYho&UtS&bDJ_k2}=E9@f0=d}*8L8O=wr(nwnj-%mKwb-R9ePvdOwXje!G4^Xh;a9$PVAfI0YqVkchr2mVj-OAc)WJzRLvL2)*>v&TG0SuVII3o$xq!;2nthsb4gr`(MjJ=_-#z!(pdV;9{z29aFowMFKpz0GTV~t7JS~;28D$MACSFC{c+gGzdAbGK3|Tud7FjiPi87?wHJ5%WqWvt68`?#Ltz<juW%glP-FbGQNF>PnXnXPU{KPS+XXJ(m5$Cjbztl}6Qg%Av%=A9P=mEd6J$2X0^Pln#GwYuz3+^|R!ZX3dBLZS-`4He*O|Pb0Rf*bj|YtBidJ8;LY8gk-d3yMecB|{5z8gU!y)4P>xza$<j*N;ooIymcfTq{Cu)aj5j|a<xYAB}0g<o5T6^zaxeiW&Fms+~Lilbb5haqBExd!M<EJmKt%7R|N{tQ@;xOwzt)yONC%Seo){)#f9KKWjG5rG&uh;X_)?21L3@c#^@1)I}nS7EXv}veuRD~nXC*wdkgO}$7XdaH1Nx0Z*Z(oSpb3QsCF%^aVf>P@JW11=o&{)J-X`iF=x<jnLM~!pGtI!e^z&g6GK(bdXj^$KHEcULA_{%S8RkacZr14SH`1VMQRL|iSrT+4lzSLI$);nV&LvHrfkoHBnsK)ZK$yNNJ&W1;6cNuIulP(H*5Tr7Qw4pHW3BR`3Yr4mJ8vH@qu@5U)vx92uO(IFfTLId8?cb=Y{pnLXWfarGQO*`zC464DhjXck>{)_yb3b|`kwxVY(MpM<99Q(~d%MXI_mYp4wT*|)I+ylBbEn(_etw%+iV!sY>R6wjVm)@X-mc6;o}jnts8mjne*ZYZ+F8N6u{zTofBVgnz<HNBNqWZ}w6g^~46B07Sx7fD7Z-ku_juFv6-YRf$3l#aGOy`2EOeC)iF-f)dzmgp*=2jC^^<RDAI&mh{}1m@TjM7qx@?Vxo%z;Myb<O{y5Dn-_)8-xdW0?+o8dH)sEYTvE^@W^!$z^l2LUI3kledqebJn+{e87T<fw$$SRo@2-MjM)c-dMe0B9XGh~jX0%l8vc`A8uyaRzxLwyPTB4$n|q8Y)<_O|=qy*?DbwF;9y>O9N%HNY3aLk1BtJm~gSDlsb4$rauYm3i~$GEpNYu{jHPs-~)UKE{NB;O!wn13e||t$Tl`dL<BRXuFg6q_Z1x@Z`jwl3H@yKpp!+tu@2@$25mv+DiVzgvmr9swqFghUaB|+JPS{pBLNdV?#ZHU^kCleKsN;A?Wj9{iS4;hbRq41?!zL?*5a=c)7h2bW(Vm!f?em4$<0`34Mj}`5GFn+tP1CPzkQj)mCq~#6G$UC#do;bo${4ra5idN0a^PtD|QQZ%+;I`!xBn+TRaolKzhY{epq;@V8rY<r|%klbyhslCLcVH<iScH#_`VtCQ>JHA=V|nfMA<bB+q#hNitm~Kw&{JfAroiWfm@b<>6g>zqWsfEOV$r(tha%L9D@TLkn19dx>zSw*#Z3&NP#HqF<5tapx)~9VGMecqbJW){6@%o%MdEZFz_j5#ri=0z+`M;+d*4S1GaWg;?S3HUg7vIwe=JFlpy!e{9v+|7JGWjk2p+6u-{ujK6kN)ftBv?o(!ktqa$6h%=MD%gozLoU>ifXKv8wvf}-LlaY%s&`Siy+e4M%c!J#fC2=@G;ycB;@B>dI$+yp`^3W;phej{ATePy}-kWQ{mLAYcj-Pgx&)c==lnh=8OF##I^F%%uvkT>XUJG^qV6vamM6?IL@c8Lt(b|N?HiUk4g0~%g2W3<z>$}pA2+!?JFaT-S^#KrZO0ns4>J@{7t^Joci53|@%H9ZZ>ne~UlZrQMsD&<(A)i6wIKKIWCEIpXwvV<nZAV7MfLlLEhP^m5%G;umFGN=>Yl+>ZAx&4Alb@+?9|~w2l_k&xX2k(ZA*357E7ij(lU|*XjMnybpcAY5QxX3~^gEM9*u?_N(tuD8OE)F}(tT#xPwR^gN1}5VBUM*;D$5%t-u}4y2a~fNK2^lY77pwY-zPu)gf6c@OWMiSKtw#!F(|BqENt&5Bh}2nbN?c?C+>d)kMSXjYk#(|C_M?mb1*(DNuct=@m9(7;nAoU1rm;Utl!4?D05sTq;`y2zzPcj&vL6Tk^n1QJ0-p(CUQ8eU%bJZbtVh0C(!(zvIJ53DeR&Ebo_;t^=l5I3mH8<{a`ndnXu~)K&H!@;2p;64T6v*g>u|d!R)O5C-rLVN4|fr<#zA4Kp58AU-h%}SO4HzEc;Bdf_4U*PD;FOziQ^fkYjueXk#3OK*8yC=O{qZGmWf8V~A{-3SFNQCtW9#<tFx_Lo;yJVz%&X0o9j%u$I@{c=LNic$ZqB21K>RFK<QjCYZnNgj#vLcK<E<--dLDL3UuAs}&q&PnCsq87W7Fr}+zXzx^=hD`HkZE<))iQ7}NDyw!;#Y$+0s^1hAOjnQdz4`~fp9Eguz3XX#k!*qeWWi=Mda6<a0S@`svsWPwJW(?s`wEl%d`9k^w>;%Gi3U+U>|IBN0@!~VZ0xVggW8~mee%*gY`kut3dFg}ZiO9LQyw}0IN!<lGi-Q?QP7LJO6Ar0X`AlgzjO37s7uy~=)9MYD)htYo1|Y&F0+5XJN);#jLQytYYaInM_(7|36<4N<OH%=c^VEEQcK{S%k?v|RFYJe1s?uK)u;a)q7arQ4i4@vAB?5IrvM=dkSlQ^aUlb&p?J`k#ij92=J03*)$bNG<5a*pVPky{d2Q2N7PZTis9UM&>Q9Et7>hJ0Re)gUj2*0fdS}DTejK%b~fBsm9P@KkY<Hy1%N`6o#WJ<NLkyKf37NqZ+`FmW%P=dMxipk-HFJ&j{io8h3LBp1(=h%)PkOXSXmotkqO8cKLZ^?N};kZQMmcm#KjM8oe#a<W|r9CC&i^hWnT`ax~d)M9aIPv@=0kRWSgbDjx0}tAP6VxQE|7i)H`2kJM{a$3Yj&WkS@10YHuK_tkcP@oRfppg*8v4oP`{<PZy&jT%tx1@1BAD}*%9}l~Cq`24ViQ?PBHKCRh@L&fKk5VfQo8?l5sCpvlc*I|bsMcOj_PCMq`X;kts#fR??0Mh7xAUIyr-)$3(Gx$E1Tk>=6wg@k2=Fo#p_6ET(0zG6^?y?7wM|1fVt?2v%=1o7Pf>$wJ&2D9$E}madsrU;?k2Q-J%{YYCojs<f5FG=byj5RvC_J)=ys6TFUrfFSbiBELYI@>FG?bDuqjmZll_oF!d)<zyo3;d(DAmIg32rVvDI*Vo+E3p<38a8wS!%t>y+r6E9^EtJh|$q=Cy+aD<oH2hFmp{UoS?nA#Qj22OZ`rT5sW0<5!CVw?GL<}XX#bvzFN92V0M4SMQNq?2LW5T>;&q04%o3J}{?J=?Eyb+Ho3>Ke(D42Uw3<5)M!@q@wKj^QsqkkVI)WBo|cWqyF2r1Q*_myC@nL|WVW)f&A1#EaxbL-O?|s_*T5@=T6QWv78qaU&%D#ZEXtWHD?#5LaM#a^&*FDJI)dk~eE0Sxq9qPm~cV8=veMn#{UaxC0f{c5=Vqzt`hJdP+Q}<I27MX>d8-o{vAZ{8#nJSspx37M`7?f$Y3N>eX_VatmI#ymdr-a_R6%lXi+eIQq?^{Q<w?8W8r$Nri28R&cx3#dv}J$A0)C)FnHo(u<t0##a+ed>hCP78$gj1hU;)gZ?t-`L5oH;mm87Q6o>9<wB}coPn&r(bZAYy@eLomP8q?y2LI5)Q#(xQvcPIN`HF0yu1{p=e>O}?D%1_=rR0ui47gR!{Gm50OUY42Q%EPgW^vCqsTJ_iCDT>_`st5YOgT^J#Lz|LQ;qE+$T^LYmnT_z5PKqMpJl%T?g^Qj>Vw)`X?Xs-hT_*Ccw6Kmg5^AC?^5~{_|T3l~YtbBfrJI{RAOgER5QXFVA3mYN^7)%ilHyN#DY`x?l>lyH*7Mz~msIJ|H3w)CX{>8Xxj#9?7aVJgl#O_+q+%hlp%9;z;LE^Cv70fN7$B#kGVbr4gU?Dt8#ta1uc}M_@VjmT%la(NK2~^9AqWyl$Z+t|76!;5A*0vPd3T+CJ-ID<>JV7GhgWg0LUQ#X<R#uMozIq<58MiSn$-{*d&lTj^X0N;}s?Df1jAaPo(nH+~D$I}7lGM-hQ^OKi&3hcD`(gm#w@7@2gPkp4?#$%7j|E*9%n0>vs!q?;D0mS(Qa<guYX<3XdhFQ(h8e)ymrZeVfu5)2lu>n&jgG3c-Km!JOjD_KqgWQ{zt?U2?9AnF>zjVL~u2;$o%@o0-GRu>WM+EpMpO`Q^%C68R4ES-n!>cOA43@^?M`=2|*x*b&A!*ZrEX}X@w`#Uc0sE{w^uI^BtjK-bVsxh-jsp~E3_VC;2uAvrzx7`qnlO46sdH+#hs9w<|!gWsuIkww&lFX3ag{K7o<8yU~!UW1az=gw(JnxI0ccGArWppB|1zOB(ou;_9Pv*HO%Uiu3fApyd0HHBZ{osR*j{-LNV3y=fgWeMwaub#|&iJFg(;n|WPg$rNqpWZ;r`jRTzUDs#ityHERsL@$pzJY;8~2fMoz7W!v2Tm5PG?$u$^Twgyk_>n5EQR}c;e!^)U9owgR*gPb}uni0M1s##epj$1HEt0tFQa~xs3+OGGlR^=iArpzU};@E#;KW<+8Z<pBB*OAit}fz26{}!@9Hf(|bK3#j+$muo$KFPW1P9?+BZPE$zoSkT7RPCl-)K`$kiK!|se;0iqvsdX1$>oq}Os?_T;=q?$T+e2wiTgF&Ba8XKsUUhU-*F>0%)Dvi@Kme$opOaYWb7U>g<kB|U~^r_@Pv`GobaL*g(pa_+_T|glyL~==w1ov)s(;$*G@_~SJ@7kiautF)X^7mRP@v=h<^h*(2_rV?}Lh~bHmcE+8{-*I2BX?~fH%!72yC^IVYbxPlZ?+Y{C$l<S)1W(N*r;d!+|Nv)Vqa$}zV}CEqZ@WST;E0}<t*&oPAsMv?TCCN5UPN_(4Q<~X*;O{CB~Z3#V7lCGZ12<ZCyzIhkUAqd3xt{;)GfS4Bf?*?TAU1$xJD@`Rih88ef?!SGguZwPryauVV>5l?d3<C*?@H(4C_xn16=}*q{Bpcce40lVwj(p;k!6KATBHP;GiK*wu>;wH1@ge|Uf7;j;Vb{ptr{WwvaCM%t~T>i9|zzp9DXxAB$n<|4<FMWajxBh3eXc4wc<!}a+2N$1~!aA2{9yhan^WNLa2${+5PMhIhlYwWyEhc3wnG@#?4tm%z1u<aG=Ogk__5WC|dz^&JvkYR?_FX!x{v3Xn0L%Xo=bv2I^b-kGrR|do34Q2dmd!-$464?_<F1`2%lnm}QTKIl#bLTGYs1(B>(P>GRV0cC(uiP7OB*TmBGT1jaGUMQ2?YSC;+gxmCzeaa}`Nl^rbmG`)t4_KpQ8g8~^>zLs^AsOm@Tv2UY^DPTkMou%7*E!%N=^B7L2)D0wQj}-(#;~8({FMg(&ZvQZs}wnOnfk_M*CQZb9~Fjj8M}n9(4PtFzWLAyqxxjgJHTifV>x*!YnqXm`KNc&D&ZyY2N~nP&r({6dc(-kck&xB38RzN}cIcscgI?i}cednV>0aA8-SrHv5n;w4^4l`XY|l=V3bH$qI%#-lt?R52gQ|&7n3a3{np2T`=-LVx>!hYePN#r?U==g6n;<VfYPKOuw>I-WF6j)1W=QfcycKk@#)Nk|wE{m&k@$FeA?=o-@3vDch<$8RwuPOSoAYxh5%=SG%~F52YP~VV1wTy6s@?^+pqL{wj5a$90WRzp-wY3C46s$TF<fntwx)BrMIP<#!B4+2hD|v^t6w%T+`Uk-_<W14`4DT~b`YB^tIh9%|X`k6YdRjT6I;B`)>7FZ8{~;jKPRM}KBYOETo~?7pc)Ittt1W0SOxrXK`SF)VSF&hm~pU~?y~^U+@2Byn|?=gzl^dkvhMYm&NX#1`z=cD|gya`R49!M_m#oA@wS=;k)unyw-yRmdJMIwlg|B#d$5C1&N5IcH<Ug9c(bexrZzUi(OO2K)CO>c_>+Uoz;Lu^sAP0@B&&VXAW}${WE(O(dYbW>3cJP>dB&ek5Iz8YaEUygg8-Cd{?~5^AJs#qtJQ>g62P+Z8z&j9uvKRbCpLo+wD;k}BOfC4}SC6CNE0wl&5fh%2Bwl}sf(`ijTF2qh%;yPyxvTKh7D`vrj<iRN`@{Z#Ti+4UQr=XslPDI>D-uguwSSSLSfwP}pfKFxc3rTF@?QuPLdofNCEHL}k9a<kzVPR$-zBr03C03^7oOqp7;?0*&IBlWd=!D%1KTOb?BS;jxibf{I%)z-l57GT)fNY+1wPm-ZQ2<Iz%sxHnr>mQgeXbKV=X)=`~k1yC-6cf)$)%tBpuS61v_3Rt8dO`<d65-kjM+u*wwxU|Av-#$)5=)qGsiXXAz%>dzex?7UNfX4JI-WoQ&sC7tS-Bb4cvQ)mcyHfMC#fye$c@>X3TL9`IQv@E(?iL?%y^*q@WbrHMsGhTzp52xfUsHy?qK5MnhD0wdbUucQGOV15n5leAB(>5K<rOQoD4dC`|;71#>IS`pcvkknqTAR#XA5~PzZy%g)aWZ#FISrN^0EU^`LutI{~d~^-VhU1kUz<F_Z8o+W$B8&F!}VBA|_c+jTo;y0ooIR006ya<Ec4)~Puil;6Z^0wLeuKDb@rO77&1I{8*N&fk>B_-ueiE)zHAfT!+Sp~nw%8h+qL{s_VCZRQaGT6gKs5X-N$&$07`DRvmBb^GJ&lMT8v2XH+Bmuz3H&Mx)0!*Yy2J)urqpWeaK!MQdePaM^qYD06?=pZYAtE(|=&#NU9ekgTS<j^3;^)^KFwxjoo+`1j-*`YMa8QbY&vHrY`$^B=%l9y!361;v?>z)j=yf3i@2s@gjpw7t12bznGB`3l+jg+~Rag4K{e`NA}#u;Iw<6<A!UST3lX+6$M6M;cV*5w`A;UAs-^y;Z08mp^w_CV?`%|@!#-c{lS7wLabIw<6wd6uUvSaMy3S8w%F>!tXJLA^cu9clLiwcbh%UE>p$Bp}t%6ksf^5>8$1>v*dzf4{n-l6f$+2~oIvk?Wb233adax8?zfPeZ9cfEN6%cT6wGQZNL0-z1ADn~4<P9P7D`-`pr^2&PL#F8_J<D`Qef#$xI+ky~ks;L-vylXv1sBQRZ@_>gaZ*3*SGG<npEegkt`whc9Alx3JCh39nwcxZ_!>ftkn9ad`Ei|68y)7DLyE578d{boqlj2Kfu?n)oCnwBp^`MVMU30(;3=`sB6Y_b!m{a!<!!0#+G73&nyuKruVWWABn4w?N6!7JQZqd&4{O)GcvDSMZ*K&%LRG5*Bg?M#p!<!uHcJs?uYeOuPR*2pd_EiNB9oZ%+6TQ>`To8tG)?ZlBfU9eU8#_4nWq9dAw1HG2FFICT<uYzCRYw&Q85YONN#@zW9=eM&ZJEXm0r1Nh(lSHl>b<u#uJtTQDL%ADanw7f3{N@1EbfN<57q{15*>SDLt6NcGt>yXC>+PN@`Scw1z3kt6Q#M}%zP&!ENM+|Ol><Wu96)hY=Z!p@_wx7{J}=HWu2sBmlDF^?hO$Fss@oRZMjRnV+xsYnS7ZdW+)EOHu==(;fm61L7nxudVx;ps%;o`A^Ob7$VN}k=F9-LvX=sK0TzqFI?tNYYDBkEO|H+kvFf>hi+Lk7>BoV~^r#k(PA0))+m5lN>JRE;go@m0nkU5|6^Bu>!!&8<2NMwfmdSof>J@Vhi&Fdv~pARW>@p9hTJM_@si9AIUnYp9|qG`@-soe1(v^gHqNX&(%M1pO~Vhux2%R8`!$KV<``LGaiG@oJps>e(pn?xehGfUU_?PXbZyxC#7d~%$7k0~AIiy{)?<MJfLP$Hxo^7pcpe<bO>GtYSl&aArn10Lap5psz47LbH}OD)wIuL7XzkE6UL%&bOPAz$Z5>V?t_?r728Nd>0QY`>%KJ!kVw8i?&Qe})<qSSUs&i`UYb_Lm}(&WS<C!<aVO%;SS9$Crj+O08_9`1Txq!wSn6b+lXgEnu9S;)s_d3uNyPinlu0uf~|SZum%{=8e>jE7v~_)$dWy{z)$NBMh_jePDbSfa{6$)4cHcw`Jtgl<j>(PC%5#8XKe!h*qWs)*uw8_Ye^_CV*%=FhaN|b@jaxZT-ZJ35sn%5&F?s6+C+pIPdbv&Wynm3=OI8J_#gM@|1TX5P!N*KZ6CQs8q;s5dcUrQ%L#flEJ)`E6vXOPZJG2`%Jn6scyI#%LJD>xL_avhRT1ew@uv*jQj<DLs`p5P3iKSqS|iHf)P{WhMr0pbke4iC0!(bEf>A^_VUz@LSeB$_&~8UGn;*$rvwt}PX_yu%5k)6P@rB?@)M@$EjgGUyDZQR(}zrD$P(puM(U{{n6qPCwoL>qNn1n$3@XSWB_DE%7$vln=OxXsz@~B1yB3*~uTb|Z&9oFPQSN9POiWd^@Q})V=eU{btU-M=QtjgXs#YDZd;y6HY^1zEY^(UB%#w&3x8{snMa_C37i>5}X1k&}-RKhl%^Pb-s$^>pef=CRF6Af_XVXoT2hl=L*H$_wfKHF)`ylSvic5C=F29t#Fd0Zkc|L!FqLgNhy7rj&;k45~#HP#ZhSt}H+&9#qeBR-my+QsT4<-yI@WmT&1ltAD3b(84iW3CdI?VfWX#h}#T6{2YrxfVL+-S#IkVD<)6S>ol-6=y7lP?R|!l$@58S?5DIa1aRoe^0HER@-%WKQ}!b(?R$o)<{^749!R5%q1NLT``6T5E|8s<7THbx9Vs>PMq3-$CInlbz>Sl!lDQ%uLac+U|Fy@_W}H(621j+ZcKLK5_Ye4L^9KT_QC|iqWL$6^Cq~SBD%l`^u$y3+A~PBMk~|?cAB6Op`RMAA_5sU^~xXVY9KLmSZ?<5h(}_2=4&=dqk=iPTt~6!PU~BphcMs>;0uFO{V&^AK6ci8WE%Bjw<Jx8dYmz95QJNvRtfUdNs+1=)SGGF4+JwF!;()DIE89BoVz?kqBmE^G_rYad?24NTu6hDm>JV4@mDEoSwLULC2wYwGo%i&QS!X5BTghmx1z`9NS{5=WK||mC;V`UzsW9L?kBe-6JJNQJ>eN&gq>rmEr!p$v+*ZBiYMq<GKEnjdO^cMS&PCzcPk9$HOYN%z!kV?}WeWPY%{^nE(CfIR_F&T>{_lp#j5hkJ?M+m2TR@Soy%M1T;=!+FHm=>}rh4sF2NoT>W5kd%%QgQ)4$>bEtEmXnQDB8`n#nJ^u(RDBkz!X=j&)WF|%)*NHrF|7M1!sk=DjSLY1i*F{E5#s}BWkFd5<C7;6RL>BKppZ|P4CG8{O-ScTwa(p;RHX2ZcNbtH|*oX4hd=)fYQ)p`>$=YDQ*KF*Od3!z{@#`7dumuN;7zsd3LY!Z4o;EHj86HpPT$OqL>9qVAG4)Q07?P_iKegB>ea+w+#cru$yQyj$TCW^dgTT^8l3wut{YbweV>{}*IJWs9B_GG8ej8=qGJ$KpG$v!~q5q!7BMDO4p=|lM14luzMB0EX?x+BP!OkIA0;3Q!j3sYn`<?r8QFW%lhGtHPy4<QWiz`V0Lg>;>WRDOzoSCaEu?XsH=g%)M`b&&b$*fN2yHG#TK9RGh?zVml4B=$p(Dtv&T=mbdghTcTQMq$+)I)LFojz!EkTf9<iPrV|z-=@xFS<owfXX|!(ag73I3-Suc?`(^a8zB+-lYRw7pLrqf!*adV7}=i#yb9b2bz}$njkRrR3%>~0)vCE?^M-C9Ki0rR8bta#hQnFlo(Vf4xw~A;CTMjsa(QEYE!O;T5U{ECI&wdC&nB96jnvnd{u&P*L5t4%`6g5Lu8{=9;uKSXRMC;4#C)-3HK{6mS2nsg(*3eCda0-VNrW!oOn#_=NJQw=qG1Us3Lu5!=jirc4cQJLYy70AjR1SYH3!P*Oer}mB^I5AJ+)?5pc&_1CxuIoa1?m)iY}59FA{=)Ba~y(w=001-&43@|Qw;6`~(75%R-Pp=A>Kwh5w6jdAOYuf38PccCM*eu3(&AS%A0kXOq64gJraxVk`dcxBLBhN2Pac-3vvx7Pmo;f)!@ii%TbCshZexh*Q3@0Fc76CFul*GAqqV|p2&p!xg$W4?oUrssDEihq?8mVP3u2_O_MaqdAp*pUyI36i;r&%6{T9PL*DgH`2<K|S=L1Y6>BGKXFqQM+y0{Titv9y;E!Tjym(_!gyFS1EtR>(kU)o#dfLW!klWO{M6h4P-${d$3u!cD5;tW7XD^ek&Wt3n#@dn1FN8hSaNB;&^J{uAI=*zuXQylLV43=43>mazcVfLW_?kK<i`)Pm+AC?T!@vglOTQhF4P7XPOxPOFY@tg(#f*rCcX6nrz}v0}CWjANg~)A$<^?eO%jp5*LNx90~0`sq{fOzf%LqezW6;zY}0F_xIq?Gd2UOlJ?4>+JB1e>%+0T>W)apuXp17%U3Jkc7$L73eK)MphQxTk07EeJH1(m$0OvWnc7cuIB>C{p;7g|zOa$QNK+Jf4tgIKqwff~=lCkQI_!J9gBt74lJuRmm%yz30hYEdcHZYkL~LCE!AC_arV02hBC_BKOwrDBlX?~JR6<lvZgv?j<K$Ak_pe+LJ1mZqq3e1itP_XV73!}FN_q(s_3)Yt&b;+QYsmG0z*3o-io?WZzo#tFeDzdyeb^<MT9I;_`rcpNh{W#lM&Zoc$^}UZ&)xv<9S`ND)N{-KnK2+5+B_`D33DNApR;4<k8k1G-~#B_F-f1y+V<_IeYpG=+oV3NBC_#)uwCO}9LIM|pAEevB8I@Rw7sczRd!Nm*V06*FBtLnU<MUwSlI@b>PMF36ry=t_X{{YF5N7RpZ#QZUn~0!)+z<yE2&iF@%heg;Yq(+ZDt3CDrZbPa*BQbY3<r~^a{TONXuY(n<(LM!$4#x_)9<m=b)^B-*~Ldex!X(;l5KmESrvdd%;-Qq4M@^7-IV-07s##tiX#V_~czFan7fLC|4Ibq*9fKYOZXhN|W9*twzUk-I&}0jy$sW#tQfa)!Pd5d<uP~N4j}*`_sv>yn>bYawc>5Sa$?0dqBeh^YqxaU=$04vML|?+~-TCa>}hg8dlI$UkJLqCL+W*|LyU13e0pVjwFFyR7(p+5690}T(S(nxX=LI_IgaHPPOF;$BS$_8As|wRikIuntV0JgHZN9nY9)*2;PVv(<!O&>9`=9g-2EyD5wDGjW35o-;5W_c_0N&(=Cz@NuBtQYaN6-9?lp@;%pm0iqxhK0tBIIq})DGR9!FQo$nr1EdTs@6pfloxI2+U*bhp#0%#t}rWCG+#Neqq!?AaX44*&!x7W8X`i&!$woI@w86RYpEs;#kk{PXyhw~SN(uMvFg?^Ldq^1$;X2VOLe{>X)H_F3Gc<oEIcW#$=yGEy@S9B%M0fFX269SFfn>ot<k(Rh?3%eXa`V}{c>v)Op<!|sb-|UgNQW+e6X;Uzf+Hx4SHMk@a+lJ{?pj96uDflZxrfz~ws*W;D%r5R<!qbJ-flT&dm}j$S)^BI6rE|YC=aOX9J2}Ai7gTJV6jrh%1HjTOlp|ckox;8U&py$5(Kx@!6u!%sz;G}8X3R#Gb3M@6PsML*8aN;}(#ZcvU9659q(6I5W_8|Oa67@*8J5YF)~H4SX&{ZHRYcNdfik6FTBiO%BM<fLQY&*QhbS&iW<BZjZlWaMDyRe|s?F#0x}qz{y^5}<hp;Tg?06$0M$X7~yObDWU$4qg`UWg$S5^ZQEmwX9LM3BvL;hxeJLYlk$3bA>ERZPt8D5%^Zhd}baHEfcaZMS?F84Uq@Ahc0PkkrIr$0dC<uXZ>dU_aWSfdqN=9^|%CYPt{<Besrf^z3E8syf7gf@j_<Z-xi-z((}d@r$g|8n;6alaX7|D%r=J7!qA((;Z_YP~7cVa*O{jv_QiE~*GJ@3IWwGnelS`|h}rh?TOi`<7qHArQcYi~2^}tarqTM|%i`()r~slN3a)Youfw+OLA7|0WH!*{dUMX<+8%BE2-VfH*O(SHg|x?tY9;y)0V`s1GRTVz_S|<2XPzj`d<EC%C(VofKi^E?8Juz{w}DsW^jJ5xYMJtNwO5x+h<-neijd+0`kRz7Q=%7sG$S03Fc5-1rF2(m8)SFKOtH-_p5;;Jnm|u|P{V4hNFzYl&xgOrFFnz02kke_p0BQN3%hW9phJ^ExZcC1L&Wd*S-CJbrL(xb+{|;8(8$XZA+@!6$)UUI!XZ`}pmAh_z{SwR-=<g&`(3zmbz1P72x_0_79+v%)+;y^B3k*l5QgLBKQ@ao*TQ!;w%(Y;2Y`LS8DYZk)Kzg~JY$PuGZ~KEzq!<M!e+;K)(gncKo}vpwNr(au!Pv*ZsiH9U|tuEyBW7(9i0yjU13+iYlQP&uhu3mVPOuf$J$MdtpruZ(@<4g5J7L&q;EX5Y%k8E*+nOs*X@{wngj@M<uEtEq~Va*5M@eZHiSEdFAACy}V?lXN*7iU5pVIKD1Lrlv8$cb(1`IM)@w^?+C0WO`@awk)KhyzM5G6!rkOYvkY*%hWk|5$e~#P;i#dNj0Kv4|Nwjb4}yLQdn4EmA^v0`Y_=>7>0A(N++nxg-xH&<KiNi7??vu2TXrc-zd^{XAkEkYn-(S0_pZayFm76<)}Ux=t0Nz^r<IQ&U)D6d*tpE+Wx1uvcDm-&D3y%_|?^|og=7LIO&b|FFTnaTlLNwLqV;xZX?ZO)vJkD=v>++f~-2R4wYi9&vB5vA*)*E;B+LxPSKkH?hiBA3|#n<Xl2|6%j?hQw=9^TdvvpC!x_f6tl^OtN72$rhSDc1nm+xcY0|g{&(4T)35Ualot+>jS<P!Ft~uy7S^B*<1CC^77eexOP$#JSS3+7*YNyaP<orf0LUl?_jX2sPkjHqMevL&y><#bZ`H{CxUn;#|W$UOq741D7AVqxeoNu4ekJ>3_l6!c;Z|IF3FkPk8y?WkWGKB)<&l?%#UkYY+DCD=FC8_np49x&DPF;o>)|w;dE(-5Gk}XldxLmAOlfo`O(a;=j4kl#-tM~>)-=gNbn-n<t4Mh8%LVkL`sU{hl?H=@%6~;jpW!pk^lO!3CP+tu{+RjSmqBx-Fb7h#%85Bucl5VYw4n@*t9rvps9{CD|5lULw`xowiDEjJiBTYM)j&tX>Qmi}_R_%k=Lgzc5-9<-k+CuN?k=I7ED&j<M4oyEqN{h4-XVP>U$8fz>`1GyXCQd~Kg=XL*T_o>*(WldCCrl$;5>TQANHB}uK()5pck}bpWEvcEb#s5A5Qde(qwNEE(I3R3y7eIWH-x_vKppjIJjzaltg4vRx66I_H16;#GGb&d)@bKlFm^Afd!*<93Y*`dQvJ<jY;yV1E-<Bq#WS-z*~009y*n%51p0$wq?&oZ?^<L7#A38{xw;jlo^hY0$NwIOqF_7!bQu7dJYJoY@aFM9y&{^j=GWZQM4cBCD?+xkZ19q8yhf2LL&;A;Q?T`ZTi{SM<ZAyp_41wf@SzwkoE{T-%bg<yIRMX84o)#oYae0>6tX3g45nNOLtx`t;~8c`Ggi1h>WihKf2?Fgr+xd9qO_kY2Na$bW{3qg8;2HFp3tZhy4}WPVp<uS6oB;Q)$D?NZTL}WI&>RF4)b=ELj)>~B!D!qrleN38$_p8N646%wZ?=$PGNg1RAP@<r`zoX>Pzw96mB3QORD3SF`G+<eIJ%c0F=FlD&K?y_uoz=-zUn7R$)Oipeb}o`JGdgo96#|V7Xlw2Ss16qoK7<ZX!S&*r_*y)&pH>`!?=ClGNMw>RpJjl$5<I;#}U1bR6l>ye78d?EM>P-3MJDea9zon%?y)t`UFQk&tZUVD(>Eh9wNnoFpKb&>c1nU#>7fGD&~Hy2MgglubOocj{G~cQ`UK-aLvV=a<{WPn~~626eagil7GHhfNt_e1L(C#k*5(%HA1C6aZDrH~{5{ls7qiq+Gh@Tk259WD^voGLa{w+P0<G*x7(@rl{GpM?%0J*VwlK*g9k5yD}D<Y698$z{}ZoQ5mBU)J)Q61dFKRzLID3fL@yBfgx9>Xl+=Usl5j%#|COS-JLSI?rFZfkm3{Jx$K?sUS9iPDMzA?zPI*Z+9t)smu_R{4<KU6=Rp+$3k1lus)~VK8dL_Qm1Hgm5`cSI(~w(_JiB>3ke?}QvHi>u5cL>1BmYNS(5aPgp5aX-OMEnvbCPrEGabZ^`XRz$pbo_d11gGk0qpPW;9CDcw4QIit9R0>yEwZ}e}Y9e9R&Nv9iy`>biTpP?+7y}^m|7X3&CSBpgc9KFbRih8rM}dNs1EV<%bG?2zk(`5A}lY2!+&}+gs{C&TDQIP;jC6sVdLTWNr!Ph@*ME@|4I`lMAldFMy1-2umINV2yJM6ctGfANVcX+J3d?FKau9dS&Y36lNs(c$FG;$Ckv)D2pB%7;o_v_BAzBS$nbzlgn3q+f>y+_W-xsS>8R_vhAh!sn)8yXrj-}Tg!HaE<Ky6!63)t07!2FF6x8XZ`jLks{EyiYv7_fwJk<!&_j`qtxxuHqKi~+cRa`>dT%0t{W?`V>yNrfba{fRKh1g1HwshTg78irf^eayeJ@Y)(kI;eAc6sT5uaoGQj2bh!_9UJoF`yukSZ=yAFo08xvit9J@G_UvHqcx+zyQ&OfW2fM91wNf!14{?f!WZ<FQro*T{^Us@~ZAqu;E%JZC`eTrs|4tP>})>-L8$IVv|LkE}*%m*BV+m5)~?m!{Ae)zty#)08yMFXG|jchlE0(N{hlR<~V8)P%?+-Fylt_?WH6DLV1xe%0X6C<T2_&3C?;lNj0e0Iux)h<}F@L=hT_CX{|o-Kx_FDYr%nS_F_d1QR3+X2O`SV4+kgj2CXs;ozViUxMU9Y==S=BY84AbM-jo%8T@}*fo<>zLaAgF18(5-EW(JTdY?Gt@vn~FEfr^=Soa{#`W7(HXpS1n-*o&qZ@E*iHhyh)d@@-tMm5V&-@#TxI^*bhJDdz?g$v>+3bxy!?_Ye)9tb<1sD~=I5lJaser!yZTDh;XbB}eM4phj3XOijgcd7xv@{QIO&_@D+&r^1u_Q?M?7L$FVXKA86yAAA;)=(cna)2MOz#Kmv2N#w<p$V98j?A%n0a!Vij|RNH@xAEGwsqy<9zXj0`5Me^}&$l8a_Ukt9%Q=m=`IzlOrTT1JqvZKPn3pUdT9{7W&FrzC#GXj0yP0<8}bTJ|cfhS12q6p}Q!ZHnI8g^H#>cjST^s^ABV$$7MN@&joqeAm_Um)F9Sim}B_7_e|9F8kyz0nOKZFd#UL!@%^N*MidwC!8Y#85WXz5FPr$owAAbXZilVuK?bba(3?eF=U$8k+IX1_Z3X3aoh<6!#0akIE0YyUlF}z>tl!2smK`}0@$=P%FEuwQx1FSsT<qyNP$9SLHC#uHar_D-=eI#ibClo(T!;(RMCMDHq?v~9)0TN)u2b^JA8!iN@QN^8W|!W3Cv6?*epJ6wzo5{y1JFWhU2`6a5|r*uf^zReeXbwPPq+s#vb=pGB;Y0yE-Ttyze(6Tz_ClPJ^U#H|FkpscJ{S6VDN+)tn)}{!7?(=N5ds>ggacADK&A@*KtdPTp)@FN-j!}U&VLzmzeAX2@Hr`!#YuS-p3Pt$oHxMj`DJ7qp&@3Upj~ZBpV$?$xj^3qrPNuX-29$=qY4C^{KhO$JE5=f>kOv39UPZQjY8yt%vnmt4Ie4-aG4!Rb#fYYXM9bAN>^v`&@;(nG1{v>n0KtcS&&TYUnq%!Jj}r?_QnQc6q78j^c@CjtbVN>lcur^+2uAO8N|OIAJ)8qhYi{vc`uC{uYd5feA`q6`4Z~mOi#UtZ#do0LV_FYtjSG@h7Z&1%CV0PmsJ8`cI6V%Is{YF-|3t?KLVJB6*7}Uxd7s0xeVIfJK@jzNfb{f6#o74&GUK4t!#mnv%R-5gf|4EaYTQ&9*PbN3PU%{H-r+PkNzc|AuVE`S_S+A6_W(7iZli)ZADkXvm`WRw0!zuyM(bad32yN*N2AFP#jOX#~R$b5{!z;V7;?*DvxE+TUUf`YFxLicG9JhJ|4E8K+4A-d_fFtUe!O)-Q{M1V?XpU>1Lkle5k_1;KO?>_EgKJ+!aBvPOxVZ?A<4$~muJV(Y7abW$7=M1&g^k$T!-?mTI>7e_#BgV-POl$U33@mpy;Mj_4cLVQra${NZJjizR7&mH4M^ONRaK+b;gq;DyNuTa!wFf=wLo^N6h{}!6~YFBEmz(n_6g^lj$jU6;MS^vk*y5ma@F)ITb8CE#FMW-P`xf$k_#T2A94n4TC{JM)+`bzYPHWbxr;}3o89pkEdxW=DNaAlA8jjF2u+pn<VosaP2TzAk1o>3mP_$(1Rx2y(xFzxc^Z7<x5Tz*X9DTxSc9-f(naQM7?oqU!;21F>X1kS8JT;3Ob{pnKMVPi;e@11>b9pgLV+ZtssFM9kJPvRwM*bv1_FuFkaDGHNWbvg5S2L;vk*Wd$<Rq?r7U*R(tl$bKCUxS^15-SVO)&+$9t<*bBnkalqOL)>tUn7taeWAU*eA%SOx5?uYPLKtS`8;^7N&neSOtos#nC6(J8PMamEghK$J0VeID2>rd^sb{RfK=PW&MwODi(<3%Ah~(qpc8i}iRKtBbeTRRuqnvCTy5xjNqz4KP`EBln0+tPK}F~NYK+d#_W;n1Z(oWId81gSZ!9kL+Uu3<+6IO!ARBTAea?VkXAn@hC{PV&SWgw2@99N7hA?B*A3S4Q{}f-LJz{B<NA+NaauMWxwL{Ov#XYj8NcZ?tn{#MpuT?p8ozcUgC5Vse470v!<>gQLr@BhT!pN@bbmPYU$FLeE?HF~Y%Ap#HVI`FYKw1(YLz)pjH1mald>VUyzI;@&i3;xHe!))Vf5Jck!kS>~@bWClOFR-4&As*OZ^D7;2t!%`7lJV2c%rOG(uXZsu?v)G*@s!a70>qVPBKqZ*jLc!O<nAu*8D<f!*IjQ61se&BV;1BS&!UBBM7C99RZI+9t;-m3R0B_g2+#QBL&-%aEQ0OY`oT=bbepJL>(05JmXA79krUnkz4qs5#{GEJJ=Z$^DSsqE(&@;AtERenNQuhe%VXV-=sjJ8d!G5f<(epD=*>){cY6&4>?0cVjukaTwi5y6X5v!NZsczQ0gPi6O&-B9wTe;%O?t};(79=S|z(DVirmHyaO5v>BP>YI*Ci+Hj=ZY#_2jVn+zI2CmNk>mA9dBu7p&mqeRG^bM2~7g}vQ#wfNEpBCa!LdmZx#lQlIqhn$NRZ5^!6?lr}~+j!ro`3r2txsh4yJx0QC_G<|S79rv$ioZkbL5cXmsW?&XMNLC!#^7+Oef8E!c~mw`N}YNQ4a1Vyj4_*7?YmP5UuMn8HQkY`_YkLdzRJ&)%Aj0N5@wO2Sb&M5{i6Ufx&*_kA^968US6&Fyd3=WTxuGH0OM)X4j9>vSBdQlE2S@%)-)Y2zayoKkCySEruhi6D&87srl(SvowfNa(^C}NoAcXe`>iS-p31yqx<B_T6@rj;M8i(wzAEL`7|!dr3iFctAHG6WQ}?K<FP(%e=QBy#oAno7ddV5xsdY!kI~%ZxuRW~tr}N5r12J=)%HG$^c!JFN%7FAEQJPN=o<9gXm5hm_F!f4^lIpZpYIqpZfp&0}klwkFw`)OR+yK`N+~7oU;`$bC#Y@Y=Tz$`6#&yzx#r^$Qy}h|fD9p~nPE4FLw|!h{sdpj1*PE(P$``Q4Ty?YK{2e?H2PqRL=KHE0j@^pJ?f1fD7AQx!EqT}Z)v$^-4CVN|%F@^z5mCmUa$ihkv7=hD`KC^1_jJem2q5>(;*{KYzICDdS1-x4>UlclS~Klu5uwnfon8FP=W$4sJiSUSQEQ-j<Bc$Wr+a~7q#u|ri;;jUb$$(_Hg9n8ee&yExWDZ~-R;6QB+*GQzyTHRTdg|nt$=Cx$zKr>gYqp2-xjmU!T8MM`{(CihB>uhFCjjnYi!Q8##ozBIJ!P6$$4&?|D9UTll{&<*@Fy;#v*M9_xvN6uniWF$F|rQPe&9#Ayen7hz)dBmp{+mOyEj*)DH-a1%%UKpo_k5M`<por0RcR_s~>?5`Dh6ZhKLI;;Z#_09@apGh*g=B{#p`QF*=EeqS&R!Wh)M?wQR$4=FeMsCQS^FN~&8q(2RBRM!!)w87LjIBn#}Zx872P=g=@We4SnWBX?3xC%|-yq@z`N0bl-9}OYe;lcTOJ90syX?^n@42Viem-NVS*g!y5Ft4|p%zGgYj#*+V1SHiaOpjM2f|5>wt$U3^s<+Q0Y5d=@57N@ad9ipT?KWm*98eesw9c^Wk^<-uDR^nd;rVFjU7n4CNoBa0gm+#)$4`m+qd6Q`Cf;+R;#t2sdA0p~*Ow5t_k`^39ktsd8m_?s4pV(?e%8GOa9n@7(LVFa8iF}cP^>!%=iHTj#EsG_Hiyp|u!9KE(({rjY~F$WU%*5l6lP}<zag?Tg5Olis(%{RZr6G`zaWi)^JEq8<od+Kz(rHG?LMP3p8)eYoLR*IEv;+PxIvSJbWnq+_u`>-ZAYro3QO+R>t8VLRJebXW}d>dW$dlI1?PAu=zlzu`(6(9bSz%`*j3@6KE}5o-Ag1#`xxdu=io%Yslj3~IYp;Rx$lH{oPqLzBZUNEjXah5q*wHTbpJdlbJe*9<3{@cNLu!p?~t?c${hZJd*Ng;Fc9Ci_<;Ylb1>9G&i&>Pz)D{&5Da%YHJfO^`Na`J!#f`RfUM8&pO3e>%effhL%m};(Z%#mYu_f7a6$9y?~}znC>u2g_JR?QoMndtQKRR0O__8>;Y6)?#)1145=F#f5-DS7e8S$>lgZl6X7PAKlwRe9ZE#e7ie$2{gQT1jMg8)P;&SoZBE6$HT$O@>=Ab%}511im@cJg6w`c-Ea@gIA!4tCuw#ggP!Qe{=T;KEOk`xCZB`U@K*Zl$LK5Y)>md3tk5}newvmt65*K<%y^g0&g@;NeMM`unG{)hPf5w;?2xJlxy4O4UtVnw<x?eK~W4F{&*%7q%_UFw(RJEPi$Ka`yCQ(^}k$a_A=si}D9{af|*-hixtb0|Ha8cwk)4jW)fR!XA+)tmjh*vwnL#dWhme~i}UnvVS!izE=_NM&k5^z|d<;FDw1OT8+H6IlZ5NjfMRg5cGhm%$)`tH3F{r$&`WmD0BTK!Vb9q)2K8s`WVx7J+h?2EOH?W?^+w1y}mk?88z#tMlqW_iKFLSxS#^vc2RW(K+vP@)4w(DDMnvhuB4&d?y19a&;Xu-JiI0&McI%b7n7R!JfHwL-`ttLKjiqz3O-PwS7(sbO}gTc;SR=Gw<V$5|!!XA+cdP+?o{dw{Y#+g{9@Y1vb#4V0~A5XX>b)-;?G6&EEYBvCx4jhCBJ|ODCJ)Zg)2>HIk^B*?yuWPA=MrABqSVZI-hR&ksqUL#iZR#|$c&f7aW%=Ci4tPOKge7xMQO-bEG5{7%)N8GbVF>l(Zh>DALKe<0G+l{oI3u;CgKnM&K6(V-mrYNyg1OG7c>IK)%&k>lN!oqR|tr|m5te)39*&ipGjky<YrqcMDDY5iq~(c15D^HguR{6%U``qywHS0zkk{2AB26UU-CT|y{I{FNtYuKX`m+q_OLUKIN`sY-Y>pAg2@=_6II{-UpKTNVOSEf1f1_IKcS@PThp$TkRU`yf{4jjDj2y3SYjpzN!!d;Fv*hHOEEt`^(p_!iOM`@fweB_TT#&?gegxaZsNSiU^?1U|sQ-v7jjahYN*mshI8alKvm-~yz`cI3h7iRN?Yjv1odPsISAXOVZ@>MQMAe*qvO=auv?hGiWnObFbem`*#y$){oTYxY0fyXJK!4?v#JH+KU|ga_&H0*OdKCVz6g@)QC6PB+m3T7(9P4l|wtL^P#&s=~EoIGPVfj*VlwCx_acBfxK)QL(dnX?~-1+F}ewKNGy<p@eqZR9NL^wN*UwhquWUIF=MU+X%lLucSsjSR$giZ@TynZeb7b1PZ+O77^z)DH*(@HM6$hlT*EP4U~(G(T7BGG=ZwiC0p)E)mzpZBIM9mea&B|`wH}GK+FzlygO*V8I1R8DkDC>a>`cnx8r4FrYy9v8c6T&NMR@O<uCCq(G3F+sO>FXWSQNYYk|D5EKi<YpjA|wo64Iu-M|9uyZ@aqbgJ3tlQlj;L`jvGz?c?>vMBjwGOdYZ4lAK=Zw@1CFc74FMm}+H^3-gqL*mqflY|XZU1W)X1BtdpL>@kEQ@LF7NOk|$aO5(mOGr_hvq{rWTS_e6zno_0F1*l**T$XA;e%L&20T8{!_gfe<_ILgHr;osgzxk{r8J0zyj6~L1WCs6LGr7ZwU?h&x^1wi{UQW1D%v^+hvNBc0Tu}mCCPZ|L{?I;^20pv9u*sDYas@kv;8K6?WFAe_7qA>GW=BaLPft>0IEDAX>z>M|4gRrP8SgS^xLJvi|+A`WmphkZ(bQ3dYdsy)XMMOMdYX<_=K+oW=ZV^P;5!oKwuIP1|2txG!|e`&{y@Rnb|Ux=Q}isU1x>2u2vVBmObzRu5l%yEycSCXZXAmA;LP@P`$$l&6eQ@gcmd6z?M_3`B|C}+sJw={i7&ewOQ}9b%CUy_B3^H8OsO~29x+*Srzs<H1Cjv)N_K)5x4)A5^(mkVE(!P^VvSm$jtr5_Ke4<cF{h7jH*shI7d<Kj-?>$wMZXgX$A3t4GdJmVLkqd5?uh_FJBgEf@nP6>Eke5tXcv~p^603j?12GhinId$v&NF?CpHD{$NyPNb&s@ERg9c9?5bMt<(EPLrj8Cd)pHa*U7T^yc|tmK=*3_ZG|DZgzra`dZ&Xry$CSS@y)8PN9kK6_;zp%t6}p9rgPS1^g~{YiZq4F7*)^q<nr5D7i+BdZvnjM(q!ZZ8Exy0$OZQA3aVFnL+m%<r`%xtP^oMA)Vz;^xZ4Zc!a*lS(O3$E0lXIHz(m~|lMt#Bj;fNznEcJ>yw!W#|E;xg3RV$Wv-e6VP|6y`MRR`IXsOKI?7~w!%LK@6!n(WIKf~jG&8Qx)*5@HZbpA?xg@;ue&o7#{WI0p9$Ed9Pk6K01H80PFzQ*v>Q`>B}@cikhng=7)h)G=g7s2<Hu@k-%Hgx>yz~Uo-{>^sL(NA(R3xeXT*6&XjCG%mMndxbDkvT;6C0r<%7{xjW&AShLUXNq@!T09HREulCNO@x$4yJjiqVMpsP|=YtFkIC^7!e#VN_U>?L`=QkjMDOn+5SgkzCW+1X&v#6RL}UG(;SEMMBnzJzr&4W;|hmtn{frYzfBqzX-$&$ZXfS#fgl4->LcFs%a{MkAYH%@Je^yByr>>vrM-DF<%RagQrAFJ53ozgzLdG7%%)Y2-+PWh=}>kT_BYh&^DhG;YR1*x#zwMtpgz_CQ)d3KVu-ftJFU}#MUOzrx426ciZuVsX;jH&U$*PS2dgRY#?oMF-t85R8h%=AZ+08(gUldnkZQFZXyh)mo0+RCbASFF{OPFv@y;gds>z{UEbe!)WseNoKW$Z<gYB+{gZlKDN))oo>F)R-sY%SFIzyp6ex8MG$uXk<X_as@B*!_gKbZXO{dQ^^-`|MeaI5ydleWi$rto&;{xV}mzu1sBNU=N_XdVx1FUO_HFG1OQd^}?n={_+W%kZd-;|c$dGyIe@(kpV-LCH43dN_!?N=XAXd@>X?T38Kk!^bHrW}PoMlNB?CuM@SyujqS%EN1u-HWov0lZ2HD9U8U93kk2mCkqcJb3PEnXzphObj0b(EV8<%cx%I%ahY)MHuEUQw35MOPAzt+UCXC>rSs3I+k&pbA~}L3+BsFu$vZGW5?_b9eEUs2H+1z5GrrtsT-Gxr3>1Xm(twS`_}rI$@|S!F88W`)YEYkoFuSHCnVPkUkakXzr0Ud=@^^koq|{x`GdX)qN<AK!lvmyefr05{U0g(U6J1~Ri1eMe@QTiPx8TQl>yk^gF5t*f<&;fbEaoA5Q~#nLVVBmJVBS<5<xsHrq;tLfOxL#!Ik`mC`y~DGe%8lfzLQTt-LjS7HS1trfk|OZRg=>>5TWez3J!#|VxxG!edVOKxO1XaB2oUhV=KCIj#t|5ogH`$Gfb?JT_@~G4Z{s*zHa8D(#xGvsiMlr_J0RK-DbwLK;b*ELvyi|%8ID>^jYcHjG@t^E>r_=iV$5s+pv!ghrcZi&gi~VQP%kS{OR^XA4-^wmx=PcnMxT8+7HE;LPq>=q|}lsX=0@Dmrvxt*c8FhyHvZU#$JlKebYD*XfNJFS!E4Bza<5FEmdVM>Wl3cye}3N5Z>*r0eegI62oG;FmpMS&&AtuC`V?k71dw6M0*#XKa6PafCYXSz5>t!q;_1xz6FtcUCsnf7Gd5XICidj{OKZDg`GB!VwwA#lD89*dDFG+Q-?r*pX7ZotXOvw1JNAF{Q*!X-P?HImGmOji^;k>s+2nhMI;V+>*Fro&BxrQv6gO~lvn)mjeoJC3v41pj62Pzm|XS37q7ti>ZOrgn&pTZjCuZ~%exCPtmxy(h2Oxc$MXLAa7>vC+%-(@Isa6XTvltx(g--#!(lWAoI)vYrfU^ClpZ*Wl(T1U01(>;@|Pwt5pF@_*CdqT&Bet>iFjMeOAf$b23zFEv;*g$N`UF<*y;pV;EPTt`rOTjofgWUKqJzaeW)wk(4j}A3;6!o$c)>$l2>23I{VQc?|_mZlJ;$?iBu%dArn{Z{Fr6GrIW`?wjUix)A>vm@AHK&ps=G(d&GSXDA=Amhu(c86_UMDHa#=Vue8eNr=Vc_jef_=00V2qN%L*~DlE-WP$#@IC|{Nz5$_>cJNHZn)x~yZjqR(MjZjzBc;4EMJN_gLcML=QjpAUaFIoEAPGm8HtH3)vNq9a`{Qm4W=ZJutJ)S$z>`V_C=9z>bGMFqmZI|{O{>KJL3{o)Agin&iFQs})(M1|Wi}v+)*2K?mKU7wcCS0B3u;WB^U>_WqtYFeTe2LJ18m0|0!+p<PYUiP@cZ@Q~`GNGY<F-f?aVC6NiGOAFDWd}Uf^n%~niTx(tuwCIkNcZ4t31}FO27$IG>`9q5CO?SaY=NJ@L~XJxpzV7q;b%9zO5sZlKt`9T7yI-7AB~+ZRaG#sw)XUx(`V>nKK1N<1UwVH`k<f@<w+GP7Y*BvGvMS&aBR4;2PZa<Fg7KJMj)0cKwAc$pxbypYPnK<6Eb4%D6}Cvs|41Ou~xg8*m&$QsL428>1rCd)~+g9**w<t5}%2>EhVA5o_%7iSxmOZ9B_-oxn!MtyY`-I8=FSV*+ns05!sf95qdx?>+{d*yrTzx@~VT`M1B*?_O!=pNb={P5l#%dl{#8j*_X*!Vw&kM{zF3k3@^5EgVTZhmz;1$qKJ9ZgryTI>S${9bAcHUpo}%cAP<8k`J5^!O}+*ecUe1-#O12Pax5#8%A^=NZSpgMHTHrEiC0Ak6d@5%0Snhxu#;E0)|RE1Iauufi-#-MBwL0MMEz=?X#x)pW3<Yt2g_QU_*H4_&Ag4`5`I=#mrx^fGoNx`dIQGjEhb!oU8+~^8yvm?(;dQHo}R6Ngs&d%CT>6+7oU(m^bnqg-PZAy?EHhBn-vA`l6D+Kt(^>wqG*&hobT<STk;<2iuDa6#bS6<+uEwM$`xif~S4QGJZsuG$Hr2qMq5zaJ~%4@T0qiVQ0gGYiQ4J|Ih=aBZD@DDRJ&hL{z*zf$qWWuI8l9|8;d;iE`sO@R4Fp()~|s0#%^Y{@5K)uwS<V2ox%G%*azaV60RG66f$ui^d1f!JjfG3SMW$7n5l;D==5Ahy2)mMEqz6di@W{I%gyA`tAysx}Ex};l-=!2^B4D+1p7qz=*mm<z$aSxV+|^VWC!+3FsjjY>f`D##i>Vv)Nyv0=dwsEhdmLbqARtlThCB^x(Jz{v5IR1+dUNvZ)*>wf6v4;`(#Kk2#r?7hzDq81K?98;U4A-j(o1j%mA}0S9D_YcC*3M@E&3kU=-ycMj_dEu0iyYdI(*xXHanrY-P2ZLjtRjCydyq^B|cyJe&0-{qWshp(Ojubm2yM>qQrs00e?y9nTZT*&Fe2cQ0YFjcqDMtM|Z%_MVNqyeMU?AmF-s8p&>UaR@8UX^TMI?8toD8j!E-6$9I9&qDJ7SW;#-P6-y=w6s48vd*q>c8F`qXzH|Bss!=pz1+l9Cz+dQP{9cX4z1wkJ=Kt;GYkrL-hnEJ3TpE=Ir_Rtzc%rR*$@ZLfL}nKncp96G_>iLn*nywA>0mq|w3sf}2&n8{~PHv#=(piQH`M%YXMH>QxODS!Zta!@<CO7JIQ{7aZL-2}HrJ&YMEt3c^DXh&{QEXWuZ5V9t%_i$W)3@zMOV)j3yXCe^Y!@oR0aUep)|q6Wi@mP7|gZ!FP^gad}_UW6Bf8;GDtIydeA(<fn1%#{hDzz+)N1)0h?lq+|ely)KB$o~W*)J@l#Xyf7}nim+v)F$NVD_-Ow5XGTi)lDB&ch_GE#d*dJ`>^?@ILmX=i?D0HQmRwm)31Nkg-32=2zUoML?91&67~bBuJ-;U#u%`e$WtvxQL9geMNMXi(vIF$&uw)1U`%udJo&!h%+#{cJV@>`Mzz@$GVYbR4i4f)O$Nu&wr6$Sk<JX=QE0=8p*r_uSbVzCg7HWI2j)p;EeK0jiHF%lS%FUV0>r@LDJAHgZZ_M8@IF0QK}k{hdSB{dFE>Fkm1>5ZHZFjnhqWEnJ5@z<YihQ+CywObcwZB1oy7&(a$|{3Dk1L){!nIoQ>1k7fq2l1^EVzON;LKI96;fXZ`dapV>Bi_0Ulo}I}NHpbm!^{UVAq!JAj_$(So2Y=Y1Lze$nYmclrAd=z8DxIiNFdjzEmu+*KNBy3W#dvs!vM-~(lLr0Q}^bPq5#KaWEfsTJW^y&@@&7;DiibR2>(;9mJYD`y=0%(z|@?UtXR%4TQz^6o1~ToA&_R48vlCW^Oj-ep;J53R(L)dNj08na1i`MwzlDUBARF?4Aw0A&B#+GXf!PDEu|zt({t>sa?ot$Bv-8y>|>{E4LZ3*fG}-rE#iSvPD2lD{jpc;Xi?M$X+hp=QGpCV9&q(fV^?E65)#ku}Ok@EE!<Zp2B!G#kxkPJE2XfYQA*9CFC}Ew4uuV<2r&wNK{&91_V5A`ws$M;}Ot@TUFuvmon<vAVh91>ap5^AkLX?I<h)Lt}Q*^gJDsA<es&B9;3r)|$0Tqt-HKTVS)Z(><ZOQ9VuLFljF4?g8j*V4jyAObmw9KZ-7nx_}awE4omy{32CRN|n;fXD*O(H68y1Eo<q+;@IzIgLp`wZ490h)Ej-9Qt>n$%!(Ikf^gEE%J@-uL8g?2bBkPt9+Wk?`y$-<qxE&sjCqZqinU>rOcEVIhnPjnY#rpy-k(>FE<tk?_rDA{I_?GksZ2B6&gFhD9F1ys999NVt=>0a80WO4Nt7MJxhYG_B`GLA;PCu6%|!>^Q&-7mWWanbK6+Vok~%0X)&q!&#f6Zi&jv)}p{UBor=ZZYumdvi#Q7!b@0U)kx5TUX(eP#Po!(R&GgL7ZiGktfys+<<LtMAEUG0XCp1sww@c#5#VLv#vptW7Fzq514BJC}jm|}0|KpzO;y+yz|ipp2tK#66R3r%76ONPGTO33-dy2#H#W8T~^Oz)324ib*7@~ajwGZi3*yTQ`)z>UCzX_-bu-)pH$$Zc$<mAU#4>9?|*cjIHkp=CXxU2k^-M&>viC6Mt&%CGOgsmn~H)~!o3Tf1iLk!V%;D#&SAY6S<&*Q?w7sJ9`!BA>t8{E?4^FS~Va4f)T5#p~+Zsg8@y;+P*ZLLo8rZ3kbzs-xYytRpYVP%O7sZ*cDk-Y{z#Q=ZI8;v3V(J|$KaZ6w@(o<MpR=3@#e_-mRi!aB)g6Wf1Zr}B|@Z`6?Q;xb6x^oX^KQ=@YBCCLL!N-`wJGUd$)9|&L7sF8cC(NLG}qXZ7B8ftTyT!GoAz0$DBx^l9GMDSQK;OIH)?z_N9;|`x$_}zsWWM*k>`*#9M9eC)~Q?}5vtMfKKY#{WBto;y?*h#S4;uNn9ay4?6G-En1X0dkD^FLwz6Z<@WQ2VfOo30P43iXj7i9t|I78PNd_{jpSX)%4+E6?6;p3c#vIDdx~^2%DHsfljo<jSS-I-0DG&|7eD(&sx70BKbwcljjBKhl67Pv<VQ*IW~;1t<vz(x274s0qyeqGIYH-Y|G4Y!`1Pl;&#1CQI8peH>z7d1YSO5yTlV4fRKe7<Gq5jh#8J(Y9!hs0l<UDfnZBVw@~}TZ3Qy^$Jo-!z2P``gAVu9&;x)0i^}K(X~WZB<}BxG&ZV*sZ^{%zJabt-IB|;@2wtPQkHe}y>y2zIu<?8^SHEE5?g%^hzh32VY4s{00Rly-PPAQApkOU6rl@`or8<I&Iq~;9Kd90Rgh`zrs-zLi@xY3ko<oO;61;Gzc=w|_Y<``Pb6B_IrZc#RV4Y*x!*FT7>es=``GH`kE)nNC3pX3+{Y7EHs~cz7s3wX?A;&YglI@b*xduj`B%@C-B~Q}U$60}YhkL?b?-Nc8{xp%4GzZrsc)Z%j&(iwfM2|4sheIP$Al7K+>LrI{~^4q=HlX-&sV^u*_T-R#cSLHGL*y(_r&2h3bAraDKJvMgD=fKhZJ4&S@uhpqWQX)URld{a-<7djogJInRT!B4-QI}rgultHU^V-#xrrs^EPGM`j`vR{Vrr|eb!^<;MWT@tG5K0F~v#k+ciQh{RG4BABQcHaf6<|po^LPv01uA%dV)$bxxtvg7dwvfrVvz36AI=F9oUuv{U2uK^%!Nu~a_o)_0eW_RlkVaCfd?f#kozKBGle<p|V3JJF{^3$=r$BUM!E=hpK&L`xbwVP(mF5vdl3bL$iXMVY_vlgk1VY6v7Vxp~slse9dYu4z=|4Z2vl35B^nl%}`uvVvs03dnrzm`UV2ea&A;bG=dkFlB91>b|yW;p9<{0in!lx&gTxgv|S7YC85Mumb<~yQJah5(JxGqxNzrx4DAk!44)pwkGQ3N9fQ_wyC2i44_Pt;03hvG~5)KX_7w?$3D0Je#B#Y&v|fu_nm&90^#C;_IS;t0i|w4<JfXW+V=@P(LzyV`46U6Fxt5p_tKGVzl0YypiT#Ux%V2!By6z&dpsy9Y3M7MH<te(bM^)V;&K$!n-!=f$;ey*mXPeqK?^mL&<{rTdISt$*n2R37Q^yb%80FJ<h3nOcK@D3A~b1kF+mh*W0R`BhwA~^sv%}~UoEH9>WA?vH#jwR?8pB+yayDP#y_a@*User!|@=h0*#*PSB7uir4O?tPpah`BdYvE;&R&^Z=j-@+HSZTM_o|uiAKTQ-IP(Pn-JG_Ji}-yeDDGKFP;8@j?jOhjxH3-pnm$G*hK#tIT_pdlt9L?#<nbO?Xn$<N^SgvHpA~fw$gF4v5^JnZt4!)_6sDS>y;<&M^H7`cUBx}zZu%<Rtp67;lCj8Y`pbma-#>KR#`U#dz8*Zb6${4F_H|gm#7Mg`dW7Uonh)Rotx<qewH_p!x&ua-Qlt33H527KHF8tE(KKF-A@D*n&3LRav93hSjXb@FmXilJ-DsLO}<PVsR#5%QDNiq=75@Ql4wCeWOVW&vspwJ)5S02pFu(4xKwl1hz~WsPz`<~fdG%t!=UTL{ewDpt}I#1u8GvCMB#2{>{iq`^%;p?a-0LFkv4uwUF{|T-p};|Sm#GGn`B;uPDv4Qf9#blu2FtrY!P`9)myMC=F-E*C*d{H@Pib~0aRt*CZ!DwfDf{;j7*3c@PgrwWX7571BGa|pJd(Nxkf0=6@(KFG9)c*-2~UeaOJ;l9#71DKcU_5=M~+f2Y*$csJbv|x@Kga3{ZBBYNlf2qf3v}eEXQEF`weQw9C5X*PiKy)pNYUq28E<D1QgS#zwsK{)h{KdUN#~h}AAA^?C^viFP+vH&r>t1V6~Z?2M?s?otw;0~F6{vIQ~>()gN{nX45OXr%RkOO+foRH3rBU57Pdy)+*v%AR%5*-ei0i&A;+n%zgu;IaWt`T3d*!G7uJ<Ky4)JvAZq_ZHxO<27G*Qd+@SvC)kLnYNw^3GVRK732db_}FwXRqrXe$YB}#D;o!cyVjvE@NTfwT1QTgNacj$$<qUH&b0CnGOwqY3yO%AP)skF(zaJUVor#vN9-Qxf6%ppf@q^yiQ>sq|4vNC@j-EBdr_^vBpUb2Yn4Ad(EwK1#lmq)nkP@`&$3C>X-7JShQyEs$@U)d^-;Ubk%vj7e}f#}hd^Q(Ni(WM!`*NSC_o@ngS?(n91!U6r*C0;oG#IJfx>W>tpNS{AqoKDaSmKnE<zt^k?i}3zFn9VzhP$<d$Es5%+5u}f&JV~xk~FEdR2Fy34dJciFFvn>Krf4F0z<(%~elbF^{@%zvS?4>BDL5L&S7?8Lrn&nZZz6v2?sL6z};)@t)AinVG_SN{6$T@-On0J`9HslFeEt^iuh(iit>eASw9S5-00_8?I()Zl<H0ipp#K5HDa?iY`@=n)jOJN4jIjc6?d!yxmmhcN5MVcG8fl8y1%|4O_lQa9Xa5PV@V%##+ciEN;$?W2|p<v_NF$)TJb^5-P-FS=%p<CE)d?R9(uM--E4Y4BWm!f#n|gFBT0p>SL>PJp=-jvE)qf^}868N3JGh>(?E0vmv>C82?h+bE2}s$gu$5>>Az_jH`UT;9R#xMAadZ8$2Qc;}2mBHxBL}`}mLWit@%#ruoL7<ugRQ&c-4(NW<NfgV2%T8(yd%HDH+X>r^BFQ1taSgEotG6RsbT@=2%njMhWfJlY5_gCvKuep%nGtHVch2aiG%b*cTKN0iKGtdq&rX<~77@?CaO*ZuHiHrcNk;j-5`8bbopTdi>V43E5x)AC%)9R3H<v>1(D;-b>Zk~$&88$qy+=I6)WG?1cE>D&Y7$D%#W&rP!UwppP*o;01CGl59fqhccaSssGwULtHk*zr)aawC)G_ZQ`ZM_&nzhey_7JW@$9gZU0!`^jWU>#7PDJKu(_Z-j}A0vYLL#2b^&;+zIClGQQi^@Yf}($UsC-O;8axpgxaP;D@L*X(shzSeDS0DsJ`1Kn^BTlWP>)XMOLL^mOdYJX(yrWb}A84C6O)}Blp%*)M`E4S|7t^dhbZ%0}KAuUmP-_a)?`*Wk_@>IXLw8`&0*}f)IE{YyTV~-TiaV;`d(Q!FrBrRJ+noF$*)gpDoCm4aD@WG4av=!VM-zIRq<Oc0ypvWW>5Xb1@_@^k&Ld0k}(6}wC$b{(@j!b6`od$|(>=MNq;bX|+LD4-hvPgJt81XGjjH-wZfK~HfrEjV^cJ)J7wP;Esk&~w~xU8esvs6ib5;kA&-~W9(+3;AP{DU4zQjRB8ri#)<+nE5x^=QULvI+6;kNLS8b+eYD{-+1Z*7$VXm(m8;z1W?VhGW`KM2#6q>oD_A7trj~*2^7);F3Wzf>uY#;z}$ib=Xccs=uG^h40HTs-6kq=Jd$f309H$1VBov3RnR3gYxJT3;~<9cN39CLgJ8}fOMqL`gJg+E@xd^`=w%?e3zc0hn4XDS^ls>^Me?M{ds|HT!vVT{ss4hER21l{Q-&PI%hUBZv1`;t!8R<lshOG3jf9_iVK8QqoJs503(3|BlFqt%w=CMAS^^x>RfVaD_B#;r8rONUXLDyKJ|W=%N7+`N#K{V!ev}U9?Lm7+;bc_O%SK(-GX1v70<D2WL;`FNKCvCO=CNl$~2TNJG=%}>iu(7FM{(4t!{h(D3ocAY^Ex;*xx5sW5D1y$lL0r?_;-CO-X6KSpf(W-LKu4mVTfE#;uH|a$@()F1O5cH*I}nNHrvw6M)2SjeFJ9ihZtYAGnXKJD`Q08HhG&SXsZ0zJ|`|D^lO+!CgGbPlqO|6)>UevSo{F+*l|}G_JWXdsQ0?Bu}=3omhv8Dj!U<{Rc5X(t07!339%h#k6((sQVVI^urq>DC<ac7!QKlmf9%$my_-6Vy$1JgjqtuYHjKoXRM&pm)niMIy?_r#y?R{WqF(Ba;H8um(xiyfSt~^=~xiLVDo*5sKuxbCr;53h`uX~{P3v$_?m=cloMv4$|Ftlj1AU3d2D*L@>PdN6yU7pbYV!I#VZ{A_=+IFyCYI4DVIBDW<SI{)4Rk|0xEbacP~uKVvyQBk0}(+2Xt5A;h5KMh{ipAv{nT}{Yg<DYQa*|$LHpPnB3nJ57<SMYTw|i-G-I4zq3@mzJF_Qql~f*v=XFbB?N))@er3c8O>*P_tRi7sG}87WrP0U>%?q{5rZ<H?kk`IS%+ayRxf{`!W5ik5+F&(cSj=){Yl9kN7eM@Dck03zcR5nyw<XB+|wOH4;!kocidc=aDG0gJnL9rfUTYQ#Z0WttbsEjuyj^k{zq3ej75eb{^G&m22@o#p2)(Eg~khMp>T+Y*hHa`W*I#aPtoxT_%xX=o>hB<Q`^iO`vS~=Di2q!*1K?NJ;>1(3TFrFzTIAUYEd(oTScW_QV=K#fqjAR{%E&l(^)3kwfv0hOZA}^JmWoeZ;H~QtwCQFeqlhuFi8fNdU&;t|Jfca^hw+&Fs{3|gwXe7VeI<Tv6z}uTtgi_q2mB?+20k9_EpMpC8fGswSK#ztxSz4Xr_dP+n{8-rJK;#O214rb!n*?J=CS^p!)KTo4Mg$R`)Kpyh>;mQ&gpg7x*K{Ndy+iU;OpgHWx&h_PC>$C&cA7Q~X>K1xeHvcO8K=K$eVl+lVW+w6}@%(9$Wd-=7C>XKl!w4IQJWqY1<?GB6yUT%)KQfyPBQqaF;(n}GibeoS8k<LgG~D81HtAYmp^i)tf%s1Y8(>$#tO&_~v<S1k$n3VG4N4RxSR-2cEN5H;qv=}C?%?=zOLqLfvfPoIN4G4brvAHcv3-<m(a=g1$)b^;%%QUKxUhMZ>mjoq-rw%X=BQydbrY-cYVb^h;!;@YxZ`MQ_3#!?M;XNwc$wx}p_bqvwG2JCOussrTSZuB54E#Wi%|AmMIA*$M?oa^p$_fWbf$j7D^2F)(TBZ2C4^m1=o8L?1oSWw93r=KV!JJ`(OnJxsC`=?=RV+X@T$A}p#Xz~8LjNEa9*ygm__DM@;^@@{bC+TYBZ+{h~lS@=CbW$*(mu83{A>0TWYSGmzn6l=Rb`klCmM}$-)o~DYM=xs%8#&tCi`|>8vSBVavxRPag?$=>F~6%h3{@7nc^+HezqS7b#No>N+3(72Hkg64)6KV(7QYlorv0SI``A`f5=L#H&W6C0JA=A<`LQp+^QY3u8*yq_aqqhTe>{^RarY|SJUSUldZVoRm7__YERM*#FI9@7MyMqIRk=8{vAEZuzS#msy$vGcw`4UX`|i$0zeAl_op~i7y1hH~pvW`5eQ<v=DGV=}&%}Yx-*;i<6+L#Zrpru1%ux4kB|%MweSy5r1O7btkX3Av(h&piuY`g!OhIo}DrOpZ@%|T_#@T>rxD@NEMt#)S3iXwvEq`ugl2FDPu=n?eIbRQ>62f}pJsXaI93JTh^bM{O%#c`hQ?fOr4rl1yGeEEs>-d>8vXQ<=2sYYgH6xYVvd7S@Me%ahnw;~1L4K@cPfKMV4DyM_5PD%T;*|O2pO6F&W64f=Ko_Ab_25xv!*oDtIy#K&^8@#hTe~_y-JmZDp+SL#fV&i^a}{yVVDbwG#NK}v%;(9#DSKtc{w`Wig~8+(RY<8^c^TQayzhdX77)<0c`6Sr15)XN|2b(SRL^WaD3q;7hUg}2ruJ;jJ_4Q5xmbbQ!rhPFKi*RAz&TdQiVbD^pLp!RA%EveY<B34%n#W#yq~|?eadQ^ztH;bqO45z4jjl$bEjKanfn2sq-zGixK(@;3sgbMTxpq<rt>=JA5<${a4oak4F8R0$^aq9P+Xt9*7vItILy&juI47?nIt*TC)%UV=}zW_zpr{A9dGI9M?K(fScQ8Uuo?FvUMC%eqj19xeZSl~Vmz~HUFf=N({&CS(l*hl)(T}^K%&@jsalDF9ofO+PxHl<InR@5kzN*+?j@jr5*#aaOpA!Xn#fi0=G$Ar?fXjs&5Vl>eeY8|gV6TZG?fh?il2pXy^ARt7OUtC=s3G|x>{E2xuHXn_>@4GbiJ+_)(!ipQyqbbK9oN4z~(_ZA$b}0!KfpwT0Bq_ZdP9?x+7z}e@Mk_6Bh3-E1=*4u8UvEYoihL;HdHk=~i8)11WXGLR@X-nruA?fYQPA)<|RVGonVi*TTSEEMb)q8M39?nB>v|z~uFHQe<JgUMx!TI-YImD|9l5^D5dHcx0Je@UQw<!5tGy`^O{n3ODpJloQ%i`>klOg7cXbWuIU-3^jpVJCb{g^#`!_*cIzA=yhI@Xz7mi@ZfH&S;}^>A($r$cnCpX8h5X*hAOVzAeooKVJOlNms?+;K!0budxb`!3}vb@0N-l`mi}eX>Wy97vIA}!tvP-^SUIkTdp6F(Kex<`_K-1G#+&d1to;PWCp-s+?z0&?p(lVV_xq1c#6G3-;I0iuE+SjiMFJ6w$$B0PO+Wda2xw>^X-dB^p?hfM@^9MFK9iktb&H}edw9@y!E`ZlNcu0E9A7BFL<+=}p-=t(Q(-bx)RolJy(kSkw#}ugCZij#A1wapAfYl1r`;bxtK}@0Vxqeg!ZXhF?cuk@F_du+A~2cRkFs98-9L6pEHp{<BI$1}OeW<t6qa3h%!K?O--&v25W(&}18v(?nOtqHp(&Xt$MZhZ8z@%i$yeT&6C6#sNMTQPa+UU|6yVI|PG~wB2#=m*&w&aY$!Xl_DXY8HJvP7&If5Ctmf6}QZp=|rCvgT>DGoHUux(aNCug<ziM7J5XlmUrH<-kN-b|;_0ie)#ZZgRN3Z#{tfRD%I3^u)U3*{=d|E`z(17*jK)%1RFqyNl<b$vxeimEUjJGJ8iC7tIk4^Lq{XZ~`gEB{vUYIStQ>6^OId@v1FI%o*E>pvzSo)@Q_5Q~f!rHap$2J|WM`B=SZcl+IS87!yoYW+~1y-l9hrp5Jf=E)|Y==&Jq{D0R!W{~PvDD-w@v2yJYUVmaOGD}}V+Lj95)p6kg_i{Wir=eAp=6lC)m1Yth1L!q=5z@W8kdR23K`?DkTlZ%Z9ZG0m+AD`=*S!R{`Zb%5IHs;{)DHU+^C}+&h4;wSiYm2?htPOE{Ai=EMk1@?LkaK1bq7TS(sa7s@m=Yu<qf$S3+ugy=JWMFCiM0dG{*Z`lo@D|tf#>c?LVBp;XWj-ZYC@Y=jQ?NWKKMa*Ob@192{v^RP>7lA(x_e|4I0u(o!-=3SH~={r4iYy{QRi|3KK!vTJ;|2NK*14@i_zG1uRlW?)2=-XiwP8bYvV0R_d&ZbZy!yS*avfLcbg099Hi5E+vkY4AsL<?HNQs;~6T1Brtc(ferpZ(cMlhd(%h6)Q#s$(VP&szWaEoOJ~zkX%)#_`GLn6~;UPKDcpVaV=sXUTmz?pR5-{aL38iv<9K1DxG&{0=u)z8imAI#MBD8u|N`hTMT++MY>OxJ)d=I|0{UOc_Ei!_mz0@Yd2{8kZlCv-u*B%;d^Al#PV9hXD2(*eVoWMTxDg_(NhzWyz9@!?S~PSzFhCu6G%H>`3CyUBz9Wyfjw{{X<U&Hfk4<j4R3K;+)$nf5-p#$d%q+IbYc^>f3#}4;6AgTxTtp(cz{HYf#LdRrch8o^nl9K9)m#OCaFuXFWy4~=3P?nuR`}@ltXV}PfOUi5G9x9byH$nfuU4NgjsTFpy2e{m1A@4cSV9w%5ib&j;)#daKMw$(e=@ck`18*23;q|8v#*1y&i$%+xABj1#tsjmK@3+-24H7oo;oW<I7?epX2YlHoDA9O4|b6wss}k#plFhRd#0qc%%h_o$b+UF$3>F48yJG<6G0z^-2#KlcBg^{L}tL!t+N(%*d$|n`k$0^hTPY{KDlsoaDdqm;M297fW3"
+_D = np.frombuffer(zlib.decompress(base64.b85decode(_DIGITS)), dtype=np.uint8).reshape(1300, 65)
+X_train, y_train = _D[:1000, :64].reshape(-1, 8, 8).astype(int), _D[:1000, 64].astype(int)
+X_test, y_test = _D[1000:, :64].reshape(-1, 8, 8).astype(int), _D[1000:, 64].astype(int)
+
+def show_digits(images, titles, cols=10, vmax=None):
+    rows = -(-len(images) // cols)
+    fig, axes = plt.subplots(rows, cols, figsize=(cols * 1.0, rows * 1.2), squeeze=False)
+    for ax in axes.ravel():
+        ax.axis("off")
+    for ax, img, t in zip(axes.ravel(), images, titles):
+        ax.imshow(img, cmap="gray_r", vmin=0, vmax=vmax)
+        ax.set_title(t, fontsize=9)
+    plt.tight_layout()
+    plt.show()
+```
+
+---
+
+<Milestone n={1} title="Meet the data" />
+
+`X_train` holds 1,000 digits, shape `(1000, 8, 8)`, and `y_train` their labels. Each pixel counts the inked dots in a 4 × 4 block of the original scan, so it runs from 0 to 16.
+
+```python run autorun title="The first 20 training digits"
+print("X_train:", X_train.shape, " X_test:", X_test.shape)
+print("pixel values from", X_train.min(), "to", X_train.max())
+show_digits(X_train[:20], [str(v) for v in y_train[:20]], vmax=16)
+```
+
+Before building a model, get a feel for the data. What does the *average* 3 look like? Write a function that averages every training image of one digit.
+
+```python exercise title="mean_digit(X, y, k)" hint="y == k is a True/False array with one entry per image. X[y == k] keeps only the images of digit k. Then .mean(axis=0) averages them pixel by pixel."
+def mean_digit(X, y, k):
+    # return the 8 × 8 average of every image in X whose label is k
+    ...
+```
+
+```python tests
+_m = mean_digit(X_train, y_train, 0)
+assert np.shape(_m) == (8, 8), f"the average of 8 × 8 images is 8 × 8, got {np.shape(_m)}"
+assert np.allclose(_m, X_train[y_train == 0].mean(axis=0)), "average only the images whose label is k"
+assert np.allclose(mean_digit(np.array([np.zeros((8, 8)), np.ones((8, 8)), np.full((8, 8), 3.0)]), np.array([5, 2, 5]), 5), 1.5), "two images labelled 5, all 0s and all 3s, should average to 1.5"
+```
+
+```python solution
+def mean_digit(X, y, k):
+    return X[y == k].mean(axis=0)
+```
+
+```python run title="The ten average digits"
+show_digits([mean_digit(X_train, y_train, k) for k in range(10)], [f"average {k}" for k in range(10)], vmax=16)
+Xtr, Xte = X_train / 16, X_test / 16      # pixels scaled to 0–1 for the network
+```
+
+Each average is a blurry ghost of its digit. The last line scales the pixels to 0–1, as `Xtr` and `Xte`. From here on, the network works with those.
+
+---
+
+<Milestone n={2} title="One filter, one digit" />
+
+Start with the core operation: one 3 × 3 filter over one 8 × 8 digit, with no padding, gives a 6 × 6 feature map. You wrote this in chapter 9; this time make it the fast way, looping over the 9 weights instead of the 36 positions.
+
+```python exercise title="conv_one(img, kernel)" hint="out = np.zeros((h - 2, w - 2)). For each i, j in range(3): out += kernel[i, j] * img[i:i + h - 2, j:j + w - 2]."
+def conv_one(img, kernel):
+    # img: (h, w), kernel: (3, 3). Valid convolution, stride 1: return (h - 2, w - 2)
+    ...
+```
+
+```python tests
+_img = np.arange(64.0).reshape(8, 8)
+_out = conv_one(_img, np.ones((3, 3)))
+assert np.shape(_out) == (6, 6), f"an 8 × 8 image and a 3 × 3 filter give a 6 × 6 map, got {np.shape(_out)}"
+assert _out[0, 0] == _img[:3, :3].sum() and _out[5, 2] == _img[5:8, 2:5].sum(), "each output is the sum of the 3 × 3 window times the filter"
+_k = np.zeros((3, 3))
+_k[2, 0] = 1.0
+assert np.array_equal(conv_one(_img, _k), _img[2:, :6]), "a filter with a single 1 in its bottom-left corner should pick out the pixel under that corner"
+assert np.shape(conv_one(np.zeros((5, 7)), _k)) == (3, 5), "it should work for any image size: a 5 × 7 image gives 3 × 5"
+```
+
+```python solution
+def conv_one(img, kernel):
+    h, w = img.shape
+    out = np.zeros((h - 2, w - 2))
+    for i in range(3):
+        for j in range(3):
+            out += kernel[i, j] * img[i:i + h - 2, j:j + w - 2]
+    return out
+```
+
+```python run title="Two hand-made filters on a digit"
+vertical = np.array([[-1, 0, 1], [-1, 0, 1], [-1, 0, 1]], dtype=float)
+horizontal = vertical.T
+d = Xtr[2]
+fig, axes = plt.subplots(1, 3, figsize=(7.5, 2.6))
+axes[0].imshow(d, cmap="gray_r")
+axes[0].set_title(f"a {y_train[2]}")
+for ax, k, name in [(axes[1], vertical, "vertical edges"), (axes[2], horizontal, "horizontal edges")]:
+    ax.imshow(conv_one(d, k), cmap="RdBu_r", vmin=-3, vmax=3)
+    ax.set_title(name)
+for ax in axes:
+    ax.axis("off")
+plt.show()
+```
+
+These are hand-made filters from chapter 9. Your network will start from random ones and learn its own.
+
+---
+
+<Milestone n={3} title="A whole conv layer at once" />
+
+A real layer has many filters and processes a batch of images together. Looping over every image and filter in Python is slow. Instead, cut out every 3 × 3 window of every image, then do one matrix multiplication.
+
+`np.lib.stride_tricks.sliding_window_view(X, (3, 3), axis=(1, 2))` turns a batch of shape `(n, 8, 8)` into `(n, 6, 6, 3, 3)`: a 3 × 3 window at every position of every image. Reshape each window to 9 numbers, `(n, 6, 6, 9)`, and multiply by the filters arranged as a `(9, F)` matrix.
+
+```python exercise title="conv_layer(X, K, b)" hint="windows = np.lib.stride_tricks.sliding_window_view(X, (3, 3), axis=(1, 2)), then windows.reshape(n, h - 2, w - 2, 9) @ K.reshape(F, 9).T + b, where n, h, w = X.shape and F = len(K)."
+def conv_layer(X, K, b):
+    # X: (n, h, w) images, K: (F, 3, 3) filters, b: (F,) biases
+    # return (n, h - 2, w - 2, F): one feature map per filter, channels last
+    ...
+```
+
+```python tests
+_r = np.random.default_rng(3)
+_X, _K, _b = _r.random((4, 8, 8)), _r.normal(size=(5, 3, 3)), _r.normal(size=5)
+_Z = conv_layer(_X, _K, _b)
+assert np.shape(_Z) == (4, 6, 6, 5), f"4 images and 5 filters should give (4, 6, 6, 5), got {np.shape(_Z)}"
+for _n in range(4):
+    for _f in range(5):
+        assert np.allclose(_Z[_n, :, :, _f], conv_one(_X[_n], _K[_f]) + _b[_f]), f"image {_n}, filter {_f} doesn't match conv_one plus the bias. Check the reshape of K."
+```
+
+```python solution
+def conv_layer(X, K, b):
+    n, h, w = X.shape
+    windows = np.lib.stride_tricks.sliding_window_view(X, (3, 3), axis=(1, 2))
+    return windows.reshape(n, h - 2, w - 2, 9) @ K.reshape(len(K), 9).T + b
+```
+
+```python run title="Loops vs one multiplication"
+K = np.random.default_rng(0).normal(size=(8, 3, 3))
+b = np.zeros(8)
+
+t = time.perf_counter()
+slow = np.stack([np.stack([conv_one(img, k) for k in K], axis=-1) for img in Xtr])
+t_slow = time.perf_counter() - t
+t = time.perf_counter()
+fast = conv_layer(Xtr, K, b)
+t_fast = time.perf_counter() - t
+
+print("same answers:", np.allclose(slow, fast))
+print(f"loops:          {t_slow * 1000:7.1f} ms")
+print(f"conv_layer:     {t_fast * 1000:7.1f} ms   ({t_slow / t_fast:.0f}× faster)")
+```
+
+Training will run this layer, and its backward pass, thousands of times. That speed-up is what makes it fit in a few seconds.
+
+---
+
+<Milestone n={4} title="ReLU and pooling" />
+
+Next, ReLU keeps the positive part of every value, and 2 × 2 max pooling shrinks each 6 × 6 map to 3 × 3. The maps now have a batch axis in front and a channel axis at the back: `(n, 6, 6, F)`. The reshape trick from chapter 9 still works; the extra axes come along.
+
+```python exercise title="relu(Z) and max_pool(A)" hint="relu: np.maximum(Z, 0). max_pool: n, h, w, F = A.shape, then A.reshape(n, h // 2, 2, w // 2, 2, F).max(axis=(2, 4))."
+def relu(Z):
+    # negative values become 0
+    ...
+
+def max_pool(A):
+    # A: (n, h, w, F) with h and w even. Return (n, h // 2, w // 2, F):
+    # the largest value in each 2 × 2 block, separately for every image and channel
+    ...
+```
+
+```python tests
+assert np.array_equal(relu(np.array([-2.0, 0.0, 3.0])), [0, 0, 3]), "relu should turn -2 into 0 and keep 3"
+_A = np.zeros((1, 4, 4, 2))
+_A[0, :, :, 0] = [[1, 2, 0, 5], [3, 4, 1, 1], [0, 0, 7, 0], [9, 0, 0, 6]]
+_A[0, :, :, 1] = -_A[0, :, :, 0]
+_M = max_pool(_A)
+assert np.shape(_M) == (1, 2, 2, 2), f"a (1, 4, 4, 2) input should pool to (1, 2, 2, 2), got {np.shape(_M)}"
+assert np.array_equal(_M[0, :, :, 0], [[4, 5], [9, 7]]), f"channel 0 should pool to [[4, 5], [9, 7]], got {_M[0, :, :, 0].tolist()}"
+assert np.array_equal(_M[0, :, :, 1], [[-1, 0], [0, 0]]), "pool each channel on its own: channel 1 should give [[-1, 0], [0, 0]]"
+assert max_pool(np.zeros((7, 6, 6, 8))).shape == (7, 3, 3, 8), "a batch of 7 maps of (6, 6, 8) should give (7, 3, 3, 8)"
+```
+
+```python solution
+def relu(Z):
+    return np.maximum(Z, 0)
+
+def max_pool(A):
+    n, h, w, F = A.shape
+    return A.reshape(n, h // 2, 2, w // 2, 2, F).max(axis=(2, 4))
+```
+
+---
+
+<Milestone n={5} title="Dense layer and softmax" />
+
+The network's starting weights: 8 random filters (with the $\sqrt{2/9}$ scale that suits ReLU), and a dense layer from the 72 pooled values to 10 scores.
+
+```python run title="Starting weights"
+def init_params(filters=8, seed=0):
+    rng = np.random.default_rng(seed)
+    return {
+        "K": rng.normal(0, np.sqrt(2 / 9), (filters, 3, 3)),     # filters
+        "bK": np.zeros(filters),                                 # one bias per filter
+        "W": rng.normal(0, np.sqrt(1 / (9 * filters)), (9 * filters, 10)),   # dense layer
+        "b": np.zeros(10),
+    }
+
+params = init_params(seed=0)
+print({k: v.shape for k, v in params.items()})
+print("parameters:", sum(v.size for v in params.values()))
+```
+
+Now finish the forward pass. `softmax` turns each row of scores into probabilities; subtract each row's largest score first so `np.exp` can't overflow. `forward` chains every layer.
+
+```python exercise title="softmax(S) and forward(params, X)" hint="softmax: E = np.exp(S - S.max(axis=1, keepdims=True)); return E / E.sum(axis=1, keepdims=True). forward: A = relu(conv_layer(X, params['K'], params['bK'])); H = max_pool(A).reshape(len(X), -1); return softmax(H @ params['W'] + params['b'])."
+def softmax(S):
+    # S: (n, 10) scores. Return (n, 10) probabilities; each row adds up to 1
+    ...
+
+def forward(params, X):
+    # conv → ReLU → max pool → flatten → dense → softmax
+    # X: (n, 8, 8). Return (n, 10) probabilities
+    ...
+```
+
+```python tests
+_S = np.array([[1.0, 2.0, 3.0], [1000.0, 1001.0, 1002.0]])
+_P = softmax(_S)
+assert np.allclose(_P.sum(axis=1), 1), "each row of probabilities should add up to 1"
+assert np.all(np.isfinite(_P)), "huge scores produced inf or nan: subtract each row's maximum before np.exp"
+assert np.allclose(_P[0], _P[1]), "adding the same number to every score shouldn't change the probabilities"
+assert abs(_P[0, 2] - np.exp(3) / (np.exp(1) + np.exp(2) + np.exp(3))) < 1e-9, "softmax(s)_k should be e^(s_k) divided by the sum of e^(s_j)"
+_p = init_params(seed=4)
+_out = forward(_p, Xtr[:5])
+assert np.shape(_out) == (5, 10), f"5 digits in should give (5, 10) probabilities, got {np.shape(_out)}"
+_A = np.maximum(sum(_p["K"][:, i, j] * Xtr[:5, i:i + 6, j:j + 6, None] for i in range(3) for j in range(3)) + _p["bK"], 0)
+_H = _A.reshape(5, 3, 2, 3, 2, 8).max(axis=(2, 4)).reshape(5, -1)
+assert np.allclose(_out, softmax(_H @ _p["W"] + _p["b"])), "the probabilities don't match conv → ReLU → pool → flatten → dense → softmax. Flatten with .reshape(len(X), -1)."
+```
+
+```python solution
+def softmax(S):
+    E = np.exp(S - S.max(axis=1, keepdims=True))
+    return E / E.sum(axis=1, keepdims=True)
+
+def forward(params, X):
+    A = relu(conv_layer(X, params["K"], params["bK"]))
+    H = max_pool(A).reshape(len(X), -1)
+    return softmax(H @ params["W"] + params["b"])
+```
+
+```python run title="An untrained network"
+def accuracy(params, X, y):
+    return np.mean(forward(params, X).argmax(axis=1) == y)
+
+P = forward(params, Xte[:5])
+print("first test digit, probabilities:", np.round(P[0], 2))
+print("its guesses:", P.argmax(axis=1), " truth:", y_test[:5])
+print(f"test accuracy before training: {accuracy(params, Xte, y_test):.0%}")
+```
+
+With random weights it's a lottery: about 1 in 10.
+
+---
+
+<Milestone n={6} title="Train it" />
+
+Here is the backward pass. It runs your forward pass, keeping each layer's output, then applies the chain rule layer by layer, from the loss back to the filters. Run it to define it.
+
+```python run title="The backward pass (given)"
+def gradients(params, X, y):
+    """Mean cross-entropy over the batch, and its gradient for every parameter."""
+    n, F = len(X), len(params["K"])
+    # forward, keeping what the backward pass needs
+    Z = conv_layer(X, params["K"], params["bK"])             # (n, 6, 6, F)
+    A = relu(Z)
+    M = max_pool(A)                                            # (n, 3, 3, F)
+    H = M.reshape(n, -1)                                       # (n, 9F)
+    P = softmax(H @ params["W"] + params["b"])                 # (n, 10)
+    loss = -np.mean(np.log(P[np.arange(n), y] + 1e-12))
+    # backward
+    dS = P.copy()
+    dS[np.arange(n), y] -= 1
+    dS /= n                                                    # softmax + cross-entropy
+    dW, db = H.T @ dS, dS.sum(axis=0)                          # dense layer
+    dM = (dS @ params["W"].T).reshape(M.shape)                 # back to the pooled maps
+    up = lambda T: T.repeat(2, axis=1).repeat(2, axis=2)       # each pooled value back over its 2 × 2 block
+    win = A == up(M)                                           # where each max came from
+    win = win / up(win.reshape(n, 3, 2, 3, 2, F).sum(axis=(2, 4)))   # ties share the gradient
+    dZ = win * up(dM) * (Z > 0)                                # through the pool and the ReLU
+    windows = np.lib.stride_tricks.sliding_window_view(X, (3, 3), axis=(1, 2)).reshape(-1, 9)
+    dK = (windows.T @ dZ.reshape(-1, F)).T.reshape(F, 3, 3)    # each weight: sum over every position
+    dbK = dZ.sum(axis=(0, 1, 2))
+    return loss, {"K": dK, "bK": dbK, "W": dW, "b": db}
+
+loss, grads = gradients(params, Xtr[:16], y_train[:16])
+print(f"loss on 16 digits: {loss:.3f}")
+print({k: g.shape for k, g in grads.items()})
+```
+
+<UnderTheHood title="Reading the backward pass">
+- **`dS`**: for softmax followed by cross-entropy, the gradient on the scores is the probabilities minus 1 at the true class, divided by the batch size.
+- **`dW`, `db`**: the dense layer is chapter 7's: inputs transposed times the error.
+- **`win`**: max pooling passes gradient only to the cell that won each 2 × 2 block. If several cells tie (blank areas often do), they share it.
+- **`(Z > 0)`**: ReLU passes gradient only where its input was positive.
+- **`dK`**: the first lesson's `kernel_grad` for every filter and image at once: each filter weight collects the gradient at every position times the pixel under it, done as one matrix multiplication of the windows.
+</UnderTheHood>
+
+Your part is the training loop. One epoch: shuffle the training digits, then go through them in mini-batches. For each batch, get the loss and gradients and move every parameter a step downhill. Return the mean of the batch losses.
+
+```python exercise title="train_epoch(params, X, y, lr, rng, batch_size)" hint="order = rng.permutation(len(X)). For start in range(0, len(X), batch_size): batch = order[start:start + batch_size]; loss, grads = gradients(params, X[batch], y[batch]); for each key k: params[k] -= lr * grads[k]. Keep the losses and return float(np.mean(losses))."
+def train_epoch(params, X, y, lr, rng, batch_size=16):
+    # one pass through X in shuffled mini-batches; update params in place
+    # return the mean loss over the batches
+    ...
+```
+
+```python tests
+_p = init_params(seed=1)
+_K0 = _p["K"].copy()
+_l1 = train_epoch(_p, Xtr[:200], y_train[:200], 0.1, np.random.default_rng(0))
+assert isinstance(_l1, float), f"return the mean loss as a float, got {type(_l1).__name__}"
+assert not np.allclose(_p["K"], _K0), "the filters didn't change: update params in place with params[k] -= lr * grads[k]"
+_l2 = train_epoch(_p, Xtr[:200], y_train[:200], 0.1, np.random.default_rng(1))
+assert _l2 < _l1, f"the loss should fall from one epoch to the next ({_l1:.3f} then {_l2:.3f})"
+_p1, _p2 = init_params(seed=2), init_params(seed=2)
+train_epoch(_p1, Xtr[:64], y_train[:64], 0.5, np.random.default_rng(0), batch_size=64)
+_, _g = gradients(_p2, Xtr[:64], y_train[:64])
+assert all(np.allclose(_p1[k], _p2[k] - 0.5 * _g[k]) for k in _p1), "with one batch holding every digit, an epoch should be exactly one step: params[k] - lr * grads[k]"
+```
+
+```python solution
+def train_epoch(params, X, y, lr, rng, batch_size=16):
+    order = rng.permutation(len(X))
+    losses = []
+    for start in range(0, len(X), batch_size):
+        batch = order[start:start + batch_size]
+        loss, grads = gradients(params, X[batch], y[batch])
+        for k in params:
+            params[k] -= lr * grads[k]
+        losses.append(loss)
+    return float(np.mean(losses))
+```
+
+```python run title="Train for 10 epochs"
+params = init_params(seed=0)
+rng = np.random.default_rng(0)
+t = time.perf_counter()
+for epoch in range(1, 11):
+    loss = train_epoch(params, Xtr, y_train, 0.1, rng)
+    print(f"epoch {epoch:2d}   loss {loss:.3f}   test accuracy {accuracy(params, Xte, y_test):.1%}")
+print(f"{time.perf_counter() - t:.1f} s")
+```
+
+The loss falls fast at first, then slowly. Test accuracy wobbles from epoch to epoch: with a learning rate of 0.1 the steps are still big enough to bounce around. Train 10 more epochs with steps half the size, starting from where it stopped:
+
+```python run title="10 more epochs, smaller steps"
+for epoch in range(11, 21):
+    loss = train_epoch(params, Xtr, y_train, 0.05, rng)
+    print(f"epoch {epoch:2d}   loss {loss:.3f}   test accuracy {accuracy(params, Xte, y_test):.1%}")
+```
+
+---
+
+<Milestone n={7} title="Test it properly" />
+
+One number hides a lot. Count, for every true digit, what the network said: a **confusion matrix** with a row per true digit and a column per prediction.
+
+```python exercise title="confusion_matrix(y_true, y_pred)" hint="C = np.zeros((10, 10), dtype=int); for t, p in zip(y_true, y_pred): C[t, p] += 1."
+def confusion_matrix(y_true, y_pred, k=10):
+    # C[t, p] = how many digits with true label t were predicted as p
+    ...
+```
+
+```python tests
+_C = confusion_matrix(np.array([0, 0, 1, 2, 2, 2]), np.array([0, 1, 1, 2, 0, 2]), k=3)
+assert np.shape(_C) == (3, 3), f"with k = 3 the matrix should be 3 × 3, got {np.shape(_C)}"
+assert np.array_equal(_C, [[1, 1, 0], [0, 1, 0], [1, 0, 2]]), f"expected [[1, 1, 0], [0, 1, 0], [1, 0, 2]], got {np.asarray(_C).tolist()}. Rows are the truth, columns the prediction."
+assert confusion_matrix(y_test, y_test).trace() == len(y_test), "a perfect prediction puts everything on the diagonal"
+```
+
+```python solution
+def confusion_matrix(y_true, y_pred, k=10):
+    C = np.zeros((k, k), dtype=int)
+    for t, p in zip(y_true, y_pred):
+        C[t, p] += 1
+    return C
+```
+
+```python run title="The final test"
+P = forward(params, Xte)
+pred = P.argmax(axis=1)
+C = confusion_matrix(y_test, pred)
+print(f"test accuracy: {np.mean(pred == y_test):.1%}  ({int((pred == y_test).sum())} of {len(y_test)})")
+
+plt.figure(figsize=(4.6, 4.2))
+plt.imshow(C, cmap="Blues")
+for t in range(10):
+    for p in range(10):
+        if C[t, p]:
+            plt.text(p, t, C[t, p], ha="center", va="center", fontsize=9, color="white" if C[t, p] > 15 else "black")
+plt.xticks(range(10))
+plt.yticks(range(10))
+plt.xlabel("network says")
+plt.ylabel("true digit")
+plt.show()
+
+wrong = np.where(pred != y_test)[0]
+show_digits(Xte[wrong], [f"{y_test[i]} → {pred[i]}" for i in wrong], vmax=1)
+```
+
+290 of the 300 test digits, 96.7%, from 810 numbers learned in a few seconds. The mistakes are mostly 8s and digits that would make a person look twice.
+
+---
+
+## You built a *handwriting reader*
+
+From 64 numbers per image to a prediction: you wrote the convolution twice (clear, then fast), a whole conv layer as one matrix multiplication, ReLU and pooling over a batch of feature maps, softmax and the full forward pass, and the mini-batch training loop, then judged the result with a confusion matrix. These are the same parts as in LeNet, the network that read cheques for banks in the 1990s, at a smaller scale.
+
+The drawing pad on this chapter's page runs these exact weights in your browser.
+
+<Recap>
+
+- `conv_one` slides a filter over an image; `conv_layer` does every filter on every image at once by cutting out all the windows and multiplying.
+- `relu` and `max_pool` work on whole batches of channel-last maps, `(n, h, w, F)`.
+- `softmax` subtracts the largest score before `np.exp`, so it can't overflow.
+- `train_epoch` is mini-batch gradient descent: shuffle, take 16, step, repeat. Halving the learning rate for later epochs lets the weights settle.
+- The finished network: **810 parameters, 290 of 300 test digits right**.
+
+</Recap>
+
+<Stretch>
+
+- **Augment.** Train on the digits plus copies moved one pixel in each direction (the `shift` function from the last lesson). Measure accuracy on shifted test digits before and after.
+- **More filters.** Try 16 filters. Does test accuracy go up? How many parameters does it add, and where?
+- **Look inside.** Plot your 8 learned filters. Does any of them never fire on the test digits?
+- **Two conv layers.** Use "same" padding (`np.pad(X, ((0, 0), (1, 1), (1, 1)))` before each convolution) so a second 3 × 3 layer fits. You'll need to extend `gradients` too: the gradient for the first layer's maps is a convolution of `dZ` with the flipped filters.
+- **Momentum.** Keep a running average of each gradient, `v = 0.9 * v + g`, and step with `v` instead of `g`. Does it reach 97% in fewer epochs?
+
+</Stretch>
+
+Next chapter: a grid is one way for pixels to have neighbours. Graph neural networks pass messages between neighbours in any network: friends, atoms, roads.

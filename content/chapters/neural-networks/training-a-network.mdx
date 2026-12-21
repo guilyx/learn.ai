@@ -30,7 +30,7 @@ def fit(X, y, hidden=8, lr=0.5, epochs=500, init="random", seed=0):
         H = np.tanh(X @ W1 + b1)                        # forward
         p = sigmoid(H @ W2 + b2).ravel()
         losses.append(-np.mean(y * np.log(p + 1e-12) + (1 - y) * np.log(1 - p + 1e-12)))
-        d2 = (p - y)[:, None] / len(y)                  # backward (chapter 6 explains this)
+        d2 = (p - y)[:, None] / len(y)                  # backward (chapter 8 explains this)
         d1 = d2 @ W2.T * (1 - H ** 2)
         W2 -= lr * H.T @ d2; b2 -= lr * d2.sum(0)       # step
         W1 -= lr * X.T @ d1; b1 -= lr * d1.sum(0)

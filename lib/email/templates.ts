@@ -80,7 +80,7 @@ export function welcome({ learnUrl, accountUrl }: { learnUrl: string; accountUrl
       body:
         h1("Welcome aboard") +
         p("Your progress is now saved to your account, so you can pick up on your phone, laptop or anywhere else.") +
-        p("Ten chapters, each ending with something you build. Short lessons, real Python, visuals you can poke.") +
+        p("Sixteen chapters, each ending with something you build: a handwriting reader, an agent that teaches itself, a mini search assistant and more. Short lessons, real Python, visuals you can poke.") +
         button(learnUrl, "Open your journey") +
         `<p style="margin:0;font-size:14px;color:${P.ink3};">Tip: <a href="${esc(accountUrl)}" style="color:${P.signal};">add a passkey</a> and next time you'll sign in with your fingerprint or face. No codes.</p>`,
     }),

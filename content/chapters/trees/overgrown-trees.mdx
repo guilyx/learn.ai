@@ -1,0 +1,241 @@
+```python setup
+import math
+import numpy as np
+
+# The fruit stall from chapter 1, rebuilt exactly as the visual makes it (same random numbers).
+def _mulberry32(seed):
+    a = seed & 0xFFFFFFFF
+    def rand():
+        nonlocal a
+        a = (a + 0x6D2B79F5) & 0xFFFFFFFF
+        t = ((a ^ (a >> 15)) * (1 | a)) & 0xFFFFFFFF
+        t = ((t + (((t ^ (t >> 7)) * (61 | t)) & 0xFFFFFFFF)) & 0xFFFFFFFF) ^ t
+        return ((t ^ (t >> 14)) & 0xFFFFFFFF) / 4294967296
+    return rand
+
+def _fruits(n=200, seed=101, overlap=1.4):
+    r = _mulberry32(seed)
+    def g():
+        u = 0
+        while u == 0:
+            u = r()
+        v = r()
+        return math.sqrt(-2 * math.log(u)) * math.cos(2 * math.pi * v)
+    rows = []
+    for i in range(n):
+        apple = i % 2 == 0
+        w = min(235, max(65, (172 if apple else 118) + g() * (24 if apple else 20) * overlap))
+        s = min(9.8, max(0.3, (6.8 if apple else 3.4) + g() * 1.1 * overlap))
+        g()  # roundness, unused here
+        rows.append((w, s, "apple" if apple else "lemon"))
+    return rows
+
+_rows = _fruits()
+X_train = np.array([r[:2] for r in _rows[:100]])
+y_train = np.array([r[2] for r in _rows[:100]])
+X_test = np.array([r[:2] for r in _rows[100:]])
+y_test = np.array([r[2] for r in _rows[100:]])
+
+def _gini(y):
+    _, c = np.unique(y, return_counts=True)
+    p = c / len(y)
+    return 1 - np.sum(p ** 2)
+
+def _majority(y):
+    v, c = np.unique(y, return_counts=True)
+    return v[np.argmax(c)]
+
+def grow(X, y, max_depth=3, min_leaf=1, depth=0):
+    """A decision tree as nested dicts, grown with Gini impurity."""
+    leaf = {"leaf": _majority(y)}
+    if depth == max_depth or _gini(y) == 0 or len(y) < 2 * min_leaf:
+        return leaf
+    best = (None, None, _gini(y))
+    for f in range(X.shape[1]):
+        order = np.argsort(X[:, f], kind="stable")
+        xs, ys = X[order, f], y[order]
+        for k in range(min_leaf, len(y) - min_leaf + 1):
+            if xs[k - 1] == xs[k]:
+                continue
+            score = (k * _gini(ys[:k]) + (len(y) - k) * _gini(ys[k:])) / len(y)
+            if score < best[2]:
+                best = (f, (xs[k - 1] + xs[k]) / 2, score)
+    f, t, _ = best
+    if f is None:
+        return leaf
+    yes = X[:, f] <= t
+    return {"feature": f, "threshold": t,
+            "left": grow(X[yes], y[yes], max_depth, min_leaf, depth + 1),
+            "right": grow(X[~yes], y[~yes], max_depth, min_leaf, depth + 1)}
+
+def predict(tree, x):
+    while "leaf" not in tree:
+        tree = tree["left"] if x[tree["feature"]] <= tree["threshold"] else tree["right"]
+    return tree["leaf"]
+
+def accuracy(tree, X, y):
+    return np.mean([predict(tree, x) == label for x, label in zip(X, y)])
+```
+
+## A tree can always score *100%*
+
+The recipe from the last lesson keeps splitting until every group is pure. Follow it all the way and every leaf ends up holding one kind of example only. That tree gets every training example right, as long as no two examples have identical features but different labels.
+
+You've seen a perfect training score before. In chapter 1, k-nearest neighbours with k = 1 scored 100% on the fruits it had stored, because every fruit was its own nearest neighbour. It was a trap: the model had memorised the basket, quirks and all, and did worse on new fruit.
+
+A tree can fall into the same trap. Each extra question carves a smaller box, and the smallest boxes end up wrapped around single odd examples.
+
+---
+
+## Watch it *memorise*
+
+Back to the fruit stall. This time there are 100 fruits to learn from and another 100 held back to test on. The tree sees weight and sweetness.
+
+<DepthExplorer />
+
+Slide the depth from 1 to 8 and watch both scores. Switch to **Test** to see which new fruits it gets wrong.
+
+- **Depth 1–2:** one or two cuts. Already 86–91% right on new fruits.
+- **Depth 3:** the best score on new fruits, 93%.
+- **Depth 7:** 100% on the training fruits, with 22 leaves. On new fruits it falls to 83%.
+
+The extra boxes at depth 4 and beyond surround one or two fruits each: a sweet lemon here, a heavy one there. Those fruits are real, but their exact positions are noise. New fruits don't land in the same spots.
+
+<Predict
+  question="The fully grown tree gets 100% of the training fruits right. Out of the 100 new fruits, how many does it get right?"
+  min={50}
+  max={100}
+  step={1}
+  answer={83}
+  tolerance={3}
+  explain="83. Ten fewer than the depth-3 tree, which asked at most three questions. The extra questions taught it the training basket, not fruit."
+/>
+
+---
+
+## Count the *leaves*
+
+A big tree is close to a lookup table: one leaf for every small cluster of training examples. Counting the leaves shows how close.
+
+In this lesson's code, a tree is a dictionary. A leaf looks like `{"leaf": "apple"}`. A question looks like `{"feature": 1, "threshold": 5.14, "left": ..., "right": ...}`. That one asks whether feature 1, sweetness, is at most 5.14. `left` is the "yes" branch and `right` the "no" branch, and each of those is another dictionary of the same kind.
+
+```python exercise title="count_leaves(tree)" hint="If the dictionary has a 'leaf' key, it's one leaf: return 1. Otherwise return count_leaves(tree['left']) + count_leaves(tree['right'])."
+def count_leaves(tree):
+    # return how many leaves the tree has
+    ...
+```
+
+```python tests
+assert count_leaves({"leaf": "apple"}) == 1, "a tree that is a single leaf has 1 leaf"
+_t = {"feature": 0, "threshold": 1, "left": {"leaf": "a"}, "right": {"feature": 1, "threshold": 2, "left": {"leaf": "b"}, "right": {"leaf": "a"}}}
+assert count_leaves(_t) == 3, "a root question with a leaf on one side and another question on the other has 3 leaves"
+assert count_leaves(grow(X_train, y_train, max_depth=7)) == 22, "the fully grown fruit tree should have 22 leaves"
+```
+
+```python solution
+def count_leaves(tree):
+    if "leaf" in tree:
+        return 1
+    return count_leaves(tree["left"]) + count_leaves(tree["right"])
+```
+
+`grow`, `predict` and `accuracy` are ready-made for this lesson (you'll write your own in the project). Run the table:
+
+```python run title="Depth, leaves and accuracy"
+for depth in range(1, 9):
+    tree = grow(X_train, y_train, max_depth=depth)
+    print(f"depth {depth}   leaves {count_leaves(tree):>2}   "
+          f"training {accuracy(tree, X_train, y_train):.0%}   test {accuracy(tree, X_test, y_test):.0%}")
+```
+
+The full tree has 22 leaves for 100 fruits, an average of fewer than five fruits per leaf. Most of those leaves are answering for a single tiny region of the map.
+
+---
+
+## Rules for when to *stop*
+
+The fix is to stop asking questions earlier. Three common **stopping rules**:
+
+- **Max depth.** Never ask more than so many questions on one path.
+- **Min samples per leaf.** Never make a leaf from fewer than so many training examples.
+- **Min gain.** Only split if it lowers the impurity by at least some amount.
+
+The second one is often the most natural: a leaf that rests on one or two examples is a guess. Below, set the minimum to 5 fruits per leaf, then slide the depth all the way up.
+
+<DepthExplorer initialDepth={8} minLeafControl />
+
+With at least 5 fruits per leaf, depth stops mattering. From depth 3 up, the tree has at most 9 leaves, scores 88% on the training fruits and 93% on new ones. It can't chase single fruits any more.
+
+<KeyIdea>
+A tree grown until every leaf is pure has *memorised* its training data. Limit its growth, and choose the limit on data the tree hasn't seen.
+</KeyIdea>
+
+<Callout kind="warn" title="Pick the limits honestly">
+Settings like max depth and min samples per leaf are **hyperparameters**. Here we chose them by looking at the test score, to keep things visual. In real work, choose them on a separate validation set (or with cross-validation), and use the test set once at the end, as in chapter 1.
+</Callout>
+
+```python run title="The same rule in code"
+for min_leaf in [1, 5, 10]:
+    tree = grow(X_train, y_train, max_depth=8, min_leaf=min_leaf)
+    print(f"min_leaf {min_leaf:>2}   leaves {count_leaves(tree):>2}   "
+          f"training {accuracy(tree, X_train, y_train):.0%}   test {accuracy(tree, X_test, y_test):.0%}")
+```
+
+Ten fruits per leaf is too strict: 86% on new fruits. Stopping rules can underfit too.
+
+---
+
+## Or grow it, then *prune* it
+
+Stopping rules have a blind spot. A question that looks useless on its own can set up a very useful one below it, and an early stop never gets there. **Pruning** takes the other route: grow the full tree, then cut back the branches that don't earn their place.
+
+<Analogy title="Pruning a hedge">
+A gardener lets a hedge grow, then cuts back the shoots that stick out. It's easier to see which shoots spoil the shape once they're there than to guess in advance which buds will grow badly.
+</Analogy>
+
+<UnderTheHood title="Reduced-error pruning">
+The simplest method uses a validation set. Start at the bottom of the tree. For each question whose two children are leaves, try replacing it with a single leaf that predicts the majority class of the training examples that reached it. If accuracy on the validation set doesn't get worse, keep the cut. Repeat until no cut helps. The result is a smaller tree that does at least as well on the held-out data (Quinlan, 1987, "Simplifying decision trees").
+</UnderTheHood>
+
+<DeepDive title="Cost-complexity pruning">
+CART prunes by trading accuracy against size. For a subtree $T$ with $|T|$ leaves and training error $R(T)$, minimise
+
+$$
+R_\alpha(T) = R(T) + \alpha\,|T|
+$$
+
+Each leaf costs $\alpha$. As $\alpha$ rises from 0, branches drop off one at a time, giving a nested sequence of ever-smaller trees ("weakest-link pruning", Breiman et al., 1984). You pick $\alpha$ by cross-validation. scikit-learn exposes this as `ccp_alpha` and `cost_complexity_pruning_path`.
+</DeepDive>
+
+<Quiz
+  question="Your tree scores 100% on its training data and 81% on the test set. What should you try first?"
+  options={[
+    "Let the tree grow deeper",
+    "Limit its growth, with max depth or min samples per leaf chosen on a validation set",
+    "Add the test set to the training data",
+    "Nothing: 100% on training data means the tree is as good as it gets",
+  ]}
+  answer={1}
+  feedback={[
+    "It's already fitting the training data perfectly. More depth can only add boxes around single examples.",
+    null,
+    "Then you'd have no honest way left to measure it. The test set is for grading, not studying.",
+    "A perfect training score with a much lower test score is the classic sign of overfitting.",
+  ]}
+  explain="The gap between 100% and 81% says the tree has memorised its training data. Limiting growth, or pruning, trades a little training accuracy for better accuracy on new data."
+/>
+
+---
+
+## The *recap*
+
+<Recap>
+
+- A tree grown until every leaf is pure scores 100% on its training data, and has usually **overfitted**.
+- On the fruit data, depth 3 scored 93% on new fruits. The fully grown tree, with 22 leaves, scored 83%.
+- **Stopping rules** (max depth, min samples per leaf, min gain) end growth early. **Pruning** grows the whole tree, then cuts back.
+- Choose these settings on a validation set, never on the test set.
+
+</Recap>
+
+Even a well-pruned tree has another weakness: change a few training examples and you can get a very different tree. Next, a forest turns that weakness into a strength.

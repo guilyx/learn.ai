@@ -1,0 +1,218 @@
+## A game of *twenty questions*
+
+In twenty questions, one person thinks of something and the other asks yes/no questions. "Is it alive?" "Is it bigger than a cat?" Each answer rules out part of what's left. Good players ask questions that split the possibilities well.
+
+A **decision tree** is a model that plays this game. It's a flowchart of yes/no questions, and it learns which questions to ask from labelled examples.
+
+This chapter's examples are penguins. Researchers at Palmer Station in Antarctica measured hundreds of adult penguins of three species: **Adelie**, **Chinstrap** and **Gentoo**. For each bird we have four features:
+
+- **bill length** and **bill depth**, in millimetres (depth is how tall the bill is),
+- **flipper length**, in millimetres,
+- **body mass**, in grams.
+
+Can a machine name a penguin's species from those four numbers? That's the job for this chapter.
+
+<Analogy title="A field guide's key">
+Bird and plant guides often have an identification key: "Is the bill longer than the head? If yes, go to 4. If no, go to 7." Each step is one yes/no question about something you can see or measure, and you follow the answers until you reach a name. A decision tree is a key like that, except the computer writes it from examples.
+</Analogy>
+
+<DeepDive title="Where the penguins come from">
+The data is **Palmer Penguins** (Horst, Hill & Gorman, 2020), released under a CC0 licence. Dr Kristen Gorman and the Palmer Station Long Term Ecological Research programme collected it between 2007 and 2009, and it was first published in Gorman, Williams & Fraser (2014), *PLOS ONE* 9(3): e90081. It has 344 penguins. Two have no measurements, so this chapter uses the other 342: 151 Adelie, 68 Chinstrap and 123 Gentoo.
+</DeepDive>
+
+---
+
+## Read a *tree*
+
+The tree below learned from 228 penguins, using only two features: bill length and bill depth.
+
+Start at the top, the **root**. Each box asks one question. "Yes" goes left, "no" goes right. When you reach a coloured pill, a **leaf**, you have the answer.
+
+<PenguinTree />
+
+Drag the ringed penguin around the map underneath. The questions it gets asked light up in the tree, and the cuts they make light up on the map.
+
+<Quiz
+  question="A penguin has a bill 39 mm long and 19 mm deep. Follow the tree. What does it say?"
+  options={["Adelie", "Chinstrap", "Gentoo"]}
+  answer={0}
+  feedback={[
+    null,
+    "Check the first question: 39 is less than 42.55, so the answer is yes and you go left. Chinstrap is on the right.",
+    "Bill length 39 ≤ 42.55 is yes, so go left. Then bill depth 19 ≤ 15.35 is no, so go right.",
+  ]}
+  explain="39 ≤ 42.55: yes, go left. 19 ≤ 15.35: no, go right. That leaf says Adelie. Two questions, one answer."
+/>
+
+---
+
+## Every question is a *cut*
+
+Each question compares one feature with one number, called a **threshold**. On the map, "bill length ≤ 42.55 mm?" is a straight up-and-down line at 42.55. Everything left of it answers yes.
+
+The next question only applies to the penguins that reached it, so it only cuts their side of the map. Question by question, the tree carves the map into rectangles, one per leaf.
+
+<PenguinTree />
+
+Tap a leaf in the tree, or a box on the map, to see which part of the map that leaf owns. Every box is one leaf.
+
+<KeyIdea>
+A decision tree carves the space of inputs into *boxes*, and gives each box one answer.
+</KeyIdea>
+
+Compare that with logistic regression in chapter 4. It draws one straight line, at any angle. A tree only cuts straight across or straight up, but it can make as many cuts as it likes, each in its own part of the map.
+
+<Quiz
+  question="A tree on two features can make as many cuts as it likes. Which boundary can it never draw exactly?"
+  options={[
+    "A vertical line",
+    "An L-shaped boundary",
+    "A diagonal line",
+    "A small box in one corner",
+  ]}
+  answer={2}
+  feedback={[
+    "One question, like \"bill length ≤ 42.55?\", is exactly a vertical line.",
+    "Two questions make an L: one vertical cut, then a horizontal cut on one side of it.",
+    null,
+    "Two or more questions can fence off a corner: one cut for each side of the box.",
+  ]}
+  explain="Every cut is straight across or straight up. A diagonal can only be approximated by a staircase of small steps, and the more accurate the staircase, the more questions it takes."
+/>
+
+<DeepDive title="Axis-aligned splits">
+A question of the form $x_j \le t$ defines a half-space whose boundary is perpendicular to axis $j$, so every leaf is an axis-aligned box $\prod_j (a_j, b_j]$. A tree with $L$ leaves is a piecewise-constant function on $L$ such boxes. Approximating a boundary like $x_1 = x_2$ to within $\varepsilon$ needs on the order of $1/\varepsilon$ leaves. **Oblique** trees ask questions like $w \cdot x \le t$ instead, which fixes this at the cost of a much harder search for each split (Murthy, Kasif & Salzberg, 1994, "A system for induction of oblique decision trees").
+</DeepDive>
+
+---
+
+## A tree is *nested ifs*
+
+Under the drawing, a trained tree is ordinary code: one `if` per question. Here is the whole tree from the last two steps, in words:
+
+- First ask: bill length ≤ 42.55 mm?
+- If yes, ask: bill depth ≤ 15.35 mm? Yes means Gentoo, no means Adelie.
+- If no, ask: bill depth ≤ 16.45 mm? Yes means Gentoo, no means Chinstrap.
+
+The root question is written for you. Fill in the other two.
+
+```python exercise title="classify(bill_length, bill_depth)" hint="On the left: if bill_depth <= 15.35, it's a Gentoo, otherwise an Adelie. On the right: if bill_depth <= 16.45, a Gentoo, otherwise a Chinstrap."
+def classify(bill_length, bill_depth):
+    if bill_length <= 42.55:
+        # the question in the left box
+        ...
+    else:
+        # the question in the right box
+        ...
+```
+
+```python tests
+assert classify(39, 19) == "Adelie", "a short, deep bill (39 mm long, 19 mm deep) should be an Adelie"
+assert classify(39, 15) == "Gentoo", "a short, shallow bill (39 mm, 15 mm deep) lands in the small Gentoo leaf on the left"
+assert classify(48, 15) == "Gentoo", "a long, shallow bill (48 mm, 15 mm deep) should be a Gentoo"
+assert classify(48, 18.5) == "Chinstrap", "a long, deep bill (48 mm, 18.5 mm deep) should be a Chinstrap"
+assert classify(42.55, 17) == "Adelie", "exactly 42.55 counts as yes (≤), so it goes left"
+```
+
+```python solution
+def classify(bill_length, bill_depth):
+    if bill_length <= 42.55:
+        if bill_depth <= 15.35:
+            return "Gentoo"
+        return "Adelie"
+    else:
+        if bill_depth <= 16.45:
+            return "Gentoo"
+        return "Chinstrap"
+```
+
+Now try it on six real penguins from the data:
+
+```python run title="Six real penguins"
+penguins = [  # (bill length, bill depth, species)
+    (39.1, 18.7, "Adelie"),
+    (46.0, 21.5, "Adelie"),
+    (46.5, 17.9, "Chinstrap"),
+    (50.0, 19.5, "Chinstrap"),
+    (46.1, 13.2, "Gentoo"),
+    (50.0, 16.3, "Gentoo"),
+]
+for length, depth, species in penguins:
+    guess = classify(length, depth)
+    print(f"{length} mm, {depth} mm  →  {guess:<9}  (really {species}) {'✓' if guess == species else '✗'}")
+```
+
+The second Adelie has an unusually long bill, so it lands in the Chinstrap box. On all 228 training penguins this little tree gets 215 right.
+
+<UnderTheHood title="Why prediction is fast">
+To classify a penguin, a tree asks at most as many questions as it is deep. This one asks two, whether it learned from 228 penguins or 228,000. Compare k-nearest neighbours from chapter 1, which measures the distance to every stored example for every prediction. Training a tree takes work, but once it's grown, using it is cheap.
+</UnderTheHood>
+
+---
+
+## Where the questions *come from*
+
+Nobody wrote this tree. It was grown from the training penguins with a simple recipe:
+
+1. Look at every feature and every possible threshold. Pick the question that best separates the species.
+2. Split the penguins into a "yes" group and a "no" group.
+3. Repeat on each group, until a group is all one species or the tree is as deep as you allow.
+
+Use the slider to let the tree ask more questions. **Depth** counts the questions on the longest path from the root to a leaf.
+
+<PenguinTree grow depth={1} />
+
+With one question the tree gets 173 of the 228 training penguins right. With two, 215. A third question adds only three more.
+
+<Predict
+  question="A tree never asks more than 3 questions on any path. At most how many leaves (boxes) can it have?"
+  min={1}
+  max={16}
+  step={1}
+  answer={8}
+  tolerance={0}
+  explain="Each question doubles the number of possible paths: 2, then 4, then 8. A tree with depth d has at most 2^d leaves. Many trees have fewer, because some branches stop early once their group is pure."
+/>
+
+<DeepDive title="Greedy, not optimal">
+The recipe is **greedy**: at each node it picks the best question right now, without planning ahead. A question that looks weak alone can set up two excellent questions after it, and greedy growth will miss that. Finding the smallest tree that fits the data exactly is NP-complete (Hyafil & Rivest, 1976), so practical algorithms are greedy. The two classic ones are CART (Breiman, Friedman, Olshen & Stone, 1984), which this chapter follows, and ID3 and its successor C4.5 (Quinlan, 1986 and 1993).
+</DeepDive>
+
+---
+
+## Why people like *trees*
+
+- **You can read them.** A person can check every question a tree asks. Try that with the thousands of numbers inside a neural network.
+- **No rescaling.** Each question looks at one feature on its own, so it doesn't matter that body mass is in thousands of grams and bill depth in tens of millimetres. In the chapter 1 project, k-NN went from about 87% to about 97% once the features were rescaled. A tree would make the same predictions either way.
+- **Cheap to use.** A handful of comparisons per prediction.
+
+They have weaknesses too. Their boundaries are blocky. Grown too deep, they memorise their training data (next lesson but one). And a small change in the data can produce a very different tree (lesson 4).
+
+<Quiz
+  question="You measure body mass in kilograms instead of grams, so every mass is divided by 1,000. What happens to a tree trained on the new numbers?"
+  options={[
+    "Body mass now barely matters, because its numbers are small",
+    "Nothing changes except the thresholds on body mass, which are divided by 1,000 too",
+    "The tree has to be much deeper to make up for it",
+    "Accuracy drops, so you must rescale the features first",
+  ]}
+  answer={1}
+  feedback={[
+    "That would be true for k-NN, which adds up differences across features. A tree compares one feature with a threshold at a time, so the size of the numbers doesn't matter.",
+    null,
+    "Dividing by 1,000 keeps every penguin in the same order along that feature, so the same cuts are available.",
+    "Rescaling matters for distance-based models like k-NN, not for trees.",
+  ]}
+  explain="A tree only cares about the order of the values along each feature. Dividing by 1,000 keeps the order, so the tree asks the same questions with thresholds in kilograms."
+/>
+
+<Recap>
+
+- A **decision tree** is a flowchart of yes/no questions. Each question compares one feature with a **threshold**.
+- You start at the **root** and follow the answers down to a **leaf**, which gives the prediction.
+- Each question is a straight cut across one axis, so a tree carves feature space into **boxes**.
+- Trees are grown **greedily**: pick the best question, split the data, repeat on each side.
+
+</Recap>
+
+Next: what makes one question better than another, and how the tree finds the best one.

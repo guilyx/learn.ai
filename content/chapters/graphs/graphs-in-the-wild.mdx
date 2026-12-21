@@ -1,0 +1,156 @@
+```python setup
+import numpy as np
+
+def adjacency(n, edges):
+    A = np.zeros((n, n))
+    for i, j in edges:
+        A[i, j] = 1
+        A[j, i] = 1
+    return A
+
+def normalise(A):
+    A_tilde = A + np.eye(len(A))
+    d = A_tilde.sum(axis=1)
+    return A_tilde / np.sqrt(np.outer(d, d))
+```
+
+## Three kinds of *question*
+
+You now have the core of a graph neural network, or **GNN**: a few rounds of message passing with learned weights. Every node ends up with a vector that describes it *and* its neighbourhood. What you do with those vectors depends on the question.
+
+- **Node-level**: one answer per node. Which club will this member join? Is this account part of a fraud ring?
+- **Edge-level**: one answer per pair of nodes. Will this person like this film? Will these two proteins interact?
+- **Graph-level**: one answer for the whole graph. Is this molecule toxic? What is its boiling point?
+
+<GraphTasks />
+
+Switch between the three. In each case the graph supplies evidence that a table of separate rows couldn't: an account's links to known fraudsters, a person's overlap in taste with other viewers, the way atoms are bonded.
+
+---
+
+## Molecules as *graphs*
+
+A molecule is a graph almost by definition: atoms are nodes, bonds are edges. Node features say which element each atom is; edge features can say whether a bond is single or double.
+
+For a property of the whole molecule, a GNN runs a few rounds of message passing, then combines all the atoms' vectors into one with a **readout**, usually their sum or mean. A final layer turns that vector into a prediction. A sum doesn't care about the order of the atoms, so the answer can't depend on how somebody numbered them.
+
+```python run title="Readout: same molecule, any numbering"
+# ethanol: 2 carbons (0, 1), an oxygen (2), six hydrogens (3–8)
+bonds = [(0, 1), (1, 2), (0, 3), (0, 4), (0, 5), (1, 6), (1, 7), (2, 8)]
+elements = ["C", "C", "O", "H", "H", "H", "H", "H", "H"]
+A = adjacency(9, bonds)
+X = np.array([[e == "C", e == "O", e == "H"] for e in elements], dtype=float)   # one-hot element
+
+rng = np.random.default_rng(0)
+W1, W2 = rng.normal(size=(3, 4)), rng.normal(size=(4, 4))   # untrained weights
+
+def molecule_vector(A, X):
+    A_hat = normalise(A)
+    H = np.tanh(A_hat @ X @ W1)       # layer 1
+    H = np.tanh(A_hat @ H @ W2)       # layer 2
+    return H.sum(axis=0)              # readout: add up every atom's vector
+
+P = np.eye(9)[rng.permutation(9)]     # renumber the atoms at random
+print("original numbering:", np.round(molecule_vector(A, X), 3))
+print("shuffled numbering:", np.round(molecule_vector(P @ A @ P.T, P @ X), 3))
+```
+
+Same four numbers both times. Training would then adjust `W1`, `W2` and a final layer so that the vector predicts a real property.
+
+This is more than a toy. Gilmer and colleagues (2017) framed many graph networks as **message passing neural networks** and trained them to predict quantum-chemistry properties of about 130,000 small molecules, as a fast stand-in for slow physics simulations. In 2020 a team at MIT (Stokes et al.) trained a message-passing network to predict which molecules stop *E. coli* bacteria from growing, then used it to screen thousands of existing drug candidates. One it picked out, now called halicin, killed many kinds of bacteria in lab tests, including strains resistant to current antibiotics.
+
+---
+
+## Links, tastes and *fraud*
+
+**Recommendations.** People and products form a graph: an edge means "bought", "watched" or "saved". Recommending is an edge-level question: how likely is an edge that doesn't exist yet? A common recipe gives every node a vector by message passing, then scores a pair by the **dot product** of their two vectors. Researchers at Pinterest and Stanford described one such system, PinSage (Ying et al., 2018), trained on a graph of about 3 billion pins and boards.
+
+Here's the idea with the films from the visual, with no training at all. Two rounds of averaging give each person and film a vector; the dot product scores the pair.
+
+```python run title="Scoring a missing edge"
+people, films = ["Ana", "Ben", "Cai"], ["Film A", "Film B", "Film C", "Film D"]
+watched = [(0, 3), (0, 4), (1, 3), (1, 4), (1, 5), (2, 5), (2, 6)]   # films are nodes 3–6
+A = adjacency(7, watched) + np.eye(7)
+M = A / A.sum(axis=1, keepdims=True)    # mean over yourself and your neighbours
+H = M @ M @ np.eye(7)                    # two rounds, starting from one-hot features
+
+for f in (5, 6):
+    print(f"Ana and {films[f - 3]}: score {H[0] @ H[f]:.3f}")
+```
+
+Film C scores above 0 because Ana's taste overlaps with Ben's, and Ben watched Film C. Film D scores exactly 0: two rounds from each end can't connect Ana to it. A real recommender learns weights so that these scores match what people actually choose.
+
+**Fraud.** Fraudsters often work in rings: many accounts sharing phones, cards or addresses. One account can look normal on its own while its connections don't. Spotting them is a node-level question. Weber and colleagues (2019) released a graph of about 200,000 Bitcoin transactions, a small share labelled as illicit, and tried GCNs on it. In their tests, a random forest using each transaction's own features did better than a GCN alone. That's a useful reminder: a graph helps when the connections carry information that the features don't.
+
+---
+
+## Roads and *weather*
+
+Traffic is a graph problem too. A jam on one road spreads to the roads that feed into it, a few minutes later. Split a road network into stretches of road, make each stretch a node, give it features such as its current and usual speeds, and a GNN can predict how long a drive will take.
+
+DeepMind and Google described such a model, used in Google Maps to estimate arrival times (Derrow-Pinion et al., 2021). They reported fewer badly wrong estimates in several large cities, compared with the system it replaced.
+
+The same tools reach weather forecasting. GraphCast (Lam et al., 2023), from Google DeepMind, passes messages over a mesh of points covering the whole planet and forecasts the weather up to 10 days ahead. In its authors' tests it was more accurate than the leading conventional forecast on most of the measures they checked.
+
+<Callout kind="note" title="What these examples have in common">
+In each one the data comes with structure that a table would throw away: which atom is bonded to which, who bought what, which road feeds which. A GNN is a way of using that structure instead of flattening it.
+</Callout>
+
+---
+
+## How deep is *too* deep?
+
+Image networks often stack dozens of layers. Graph networks rarely use more than a handful. Kipf and Welling found that two or three GCN layers worked best in their experiments, and deeper models did worse unless they added extra connections between layers.
+
+The main reason is the over-smoothing you met two lessons ago. Every layer averages each node with its neighbours. Here's the karate club from the project, with each member starting as their real club and nothing but averaging in each layer.
+
+<DepthSmoothing />
+
+After 2 layers the gap between the clubs is still 0.71. After 10 it's 0.27, and after 40 it's 0.01: everyone has drifted to the same grey. Real GCN layers also have weights and activations, but each one still mixes neighbours together, and stacking many of them pulls nodes towards each other in the same way.
+
+Common fixes include **skip connections** (add each layer's input back to its output, as in deep image networks), normalisation between layers, and letting each node choose *which* neighbours to listen to: attention.
+
+<DeepDive title="Attention on graphs (GAT)">
+A GCN weights each neighbour by a fixed number, $1/\sqrt{d_i d_j}$. A **graph attention network** (Veličković et al., 2018) learns the weights instead, separately for every edge. For node $i$ and neighbour $j$ it computes a score from both nodes' transformed features, then normalises the scores over $i$'s neighbourhood with softmax:
+
+$$
+e_{ij} = \text{LeakyReLU}\big(a^\top [W h_i \,\|\, W h_j]\big), \qquad
+\alpha_{ij} = \frac{\exp(e_{ij})}{\sum_{k \in \mathcal{N}(i) \cup \{i\}} \exp(e_{ik})}, \qquad
+h_i' = \sigma\Big(\sum_{j \in \mathcal{N}(i) \cup \{i\}} \alpha_{ij} W h_j\Big)
+$$
+
+Here $\|$ means joining two vectors end to end, and $a$ is a learned vector. Like transformers, GAT runs several of these "heads" in parallel and concatenates their outputs. The connection runs deeper: a transformer layer (chapter 15) behaves like attention on a graph in which every token is joined to every other token.
+</DeepDive>
+
+<Quiz
+  question="Which of these is a graph-level question?"
+  options={[
+    "Is this molecule toxic?",
+    "Is this bank account part of a fraud ring?",
+    "Will this customer buy this product?",
+    "How long will it take to drive along this stretch of road?",
+  ]}
+  answer={0}
+  feedback={[
+    null,
+    "That's one answer per account: a node-level question.",
+    "That's about a pair, a customer and a product: an edge-level question.",
+    "Each stretch of road is a node, so that's a node-level question.",
+  ]}
+  explain="Toxicity belongs to the whole molecule, so every atom's vector is pooled into one by a readout before predicting."
+/>
+
+---
+
+## The *recap*
+
+<Recap>
+
+- GNNs answer **node-level**, **edge-level** and **graph-level** questions. Graph-level answers pool all the nodes with a **readout** such as a sum.
+- Molecules, recommendations, fraud, traffic and weather have all been tackled with GNNs, in published work.
+- A graph helps when the connections carry information the features don't. Simple baselines can still win.
+- Stacking many layers causes **over-smoothing**, so GNNs are usually shallow. **Attention** (GAT) lets each node weigh its neighbours differently.
+
+</Recap>
+
+Next: the project. Predict how a real karate club split in two, from its friendships alone.

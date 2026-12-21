@@ -200,3 +200,32 @@ npm run check:content -- <chapter-slug>
 ```
 
 `check:content` compiles each lesson, renders every step with the real components, and runs the lesson's Python (setup, run cells, then each exercise's solution followed by its tests) with local Python. A lesson isn't done until it passes.
+
+## The project showcase: what learners will be able to build
+
+Every chapter shows, before anyone starts, what its project leads to: a live demo of the finished project working, and one sentence with a real result. It appears on the Showcase page, the landing page, the chapter page and the project's hand-in page. Two files in `components/viz/<chapter-slug>/`:
+
+### `outcome.ts`
+
+```ts
+import type { Outcome } from "@/components/showcase/types";
+
+export const OUTCOME: Outcome = {
+  build: "A handwriting reader",
+  result: "Reads handwritten digits it has never seen: 96 out of 100 right.",
+  uses: ["Postcode and cheque reading", "Scanning forms into text"],
+};
+```
+
+- `build`: a noun phrase, five words at most.
+- `result`: one sentence, with a **true number computed from the project's own solution** (accuracy, steps survived, error in £, …). Say it the way a person would.
+- `uses`: two or three real-world uses of the same idea. Accurate and well known only; no claims about named companies unless they published it.
+
+### `Showcase.tsx`
+
+`export function Showcase({ compact }: { compact?: boolean })`: the finished project, working, that someone can play with. Not another lesson visual: the result. "Draw a digit and the network reads it", "watch the trained agent escape the maze", "pick a photo and get its palette".
+
+- **JavaScript only.** No Python at runtime. Precompute what it needs (trained weights, fitted parameters, results) from the project's solution and keep it in a small data file in the same folder (`trained.ts`, under ~30 KB). Numbers it shows must match the project.
+- **compact** (cards on the Showcase and landing pages): no title or paragraphs (the card has them), at most one control, readable at 320 px wide, about 16:10. It should feel alive: an animation that plays (and pauses off screen), or something that reacts to hover, drag or a tap.
+- **full** (chapter page and hand-in page): may add a control or two and a one-line caption.
+- Same conventions as visuals: palette `C.*`, touch works, reduced motion respected, deterministic, `role="img"` and `aria-label` on drawings, nothing touching `window` during render. Root element: a `div` with `className="w-full"`. Don't wrap it in a `VizFrame` title bar.

@@ -183,7 +183,7 @@ To you the two pictures are the same face. As lists of numbers, 62.5% of them ch
 What we want is a way to look for *patterns*, such as "a bright curve" or "a dark dot with a ring around it", wherever they are in the picture. That's what the next lesson builds.
 
 <DeepDive title="A plain network ignores the layout">
-A fully connected network (chapter 5's kind) takes the 256 pixels as a flat list. Shuffle the pixel order the same way for every image, train again, and it learns just as well: nothing in its design knows that pixel 17 sits next to pixel 18. It has to learn every spatial relationship from data, separately for every position. Convolutional networks build the layout in. Their units look at small neighbourhoods and reuse the same weights everywhere, which is why they need far fewer examples to learn to see.
+A fully connected network (chapter 7's kind) takes the 256 pixels as a flat list. Shuffle the pixel order the same way for every image, train again, and it learns just as well: nothing in its design knows that pixel 17 sits next to pixel 18. It has to learn every spatial relationship from data, separately for every position. Convolutional networks build the layout in. Their units look at small neighbourhoods and reuse the same weights everywhere, which is why they need far fewer examples to learn to see.
 </DeepDive>
 
 <UnderTheHood title="How images go into a network">

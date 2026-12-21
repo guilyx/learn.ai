@@ -1,0 +1,388 @@
+```python setup
+import numpy as np
+import matplotlib.pyplot as plt
+
+# Palmer Penguins (Horst, Hill & Gorman 2020, CC0): species and four measurements per bird.
+FEATURES = ["bill length (mm)", "bill depth (mm)", "flipper length (mm)", "body mass (g)"]
+_RAW = (
+    "A39.1,18.7,181,3750;A39.5,17.4,186,3800;A40.3,18,195,3250;A36.7,19.3,193,3450;"
+    "A39.3,20.6,190,3650;A38.9,17.8,181,3625;A39.2,19.6,195,4675;A34.1,18.1,193,3475;"
+    "A42,20.2,190,4250;A37.8,17.1,186,3300;A37.8,17.3,180,3700;A41.1,17.6,182,3200;"
+    "A38.6,21.2,191,3800;A34.6,21.1,198,4400;A36.6,17.8,185,3700;A38.7,19,195,3450;"
+    "A42.5,20.7,197,4500;A34.4,18.4,184,3325;A46,21.5,194,4200;A37.8,18.3,174,3400;"
+    "A37.7,18.7,180,3600;A35.9,19.2,189,3800;A38.2,18.1,185,3950;A38.8,17.2,180,3800;"
+    "A35.3,18.9,187,3800;A40.6,18.6,183,3550;A40.5,17.9,187,3200;A37.9,18.6,172,3150;"
+    "A40.5,18.9,180,3950;A39.5,16.7,178,3250;A37.2,18.1,178,3900;A39.5,17.8,188,3300;"
+    "A40.9,18.9,184,3900;A36.4,17,195,3325;A39.2,21.1,196,4150;A38.8,20,190,3950;A42.2,18.5,180,3550;"
+    "A37.6,19.3,181,3300;A39.8,19.1,184,4650;A36.5,18,182,3150;A40.8,18.4,195,3900;A36,18.5,186,3100;"
+    "A44.1,19.7,196,4400;A37,16.9,185,3000;A39.6,18.8,190,4600;A41.1,19,182,3425;A37.5,18.9,179,2975;"
+    "A36,17.9,190,3450;A42.3,21.2,191,4150;A39.6,17.7,186,3500;A40.1,18.9,188,4300;A35,17.9,190,3450;"
+    "A42,19.5,200,4050;A34.5,18.1,187,2900;A41.4,18.6,191,3700;A39,17.5,186,3550;A40.6,18.8,193,3800;"
+    "A36.5,16.6,181,2850;A37.6,19.1,194,3750;A35.7,16.9,185,3150;A41.3,21.1,195,4400;"
+    "A37.6,17,185,3600;A41.1,18.2,192,4050;A36.4,17.1,184,2850;A41.6,18,192,3950;A35.5,16.2,195,3350;"
+    "A41.1,19.1,188,4100;A35.9,16.6,190,3050;A41.8,19.4,198,4450;A33.5,19,190,3600;"
+    "A39.7,18.4,190,3900;A39.6,17.2,196,3550;A45.8,18.9,197,4150;A35.5,17.5,190,3700;"
+    "A42.8,18.5,195,4250;A40.9,16.8,191,3700;A37.2,19.4,184,3900;A36.2,16.1,187,3550;"
+    "A42.1,19.1,195,4000;A34.6,17.2,189,3200;A42.9,17.6,196,4700;A36.7,18.8,187,3800;"
+    "A35.1,19.4,193,4200;A37.3,17.8,191,3350;A41.3,20.3,194,3550;A36.3,19.5,190,3800;"
+    "A36.9,18.6,189,3500;A38.3,19.2,189,3950;A38.9,18.8,190,3600;A35.7,18,202,3550;"
+    "A41.1,18.1,205,4300;A34,17.1,185,3400;A39.6,18.1,186,4450;A36.2,17.3,187,3300;"
+    "A40.8,18.9,208,4300;A38.1,18.6,190,3700;A40.3,18.5,196,4350;A33.1,16.1,178,2900;"
+    "A43.2,18.5,192,4100;A35,17.9,192,3725;A41,20,203,4725;A37.7,16,183,3075;A37.8,20,190,4250;"
+    "A37.9,18.6,193,2925;A39.7,18.9,184,3550;A38.6,17.2,199,3750;A38.2,20,190,3900;A38.1,17,181,3175;"
+    "A43.2,19,197,4775;A38.1,16.5,198,3825;A45.6,20.3,191,4600;A39.7,17.7,193,3200;"
+    "A42.2,19.5,197,4275;A39.6,20.7,191,3900;A42.7,18.3,196,4075;A38.6,17,188,2900;"
+    "A37.3,20.5,199,3775;A35.7,17,189,3350;A41.1,18.6,189,3325;A36.2,17.2,187,3150;"
+    "A37.7,19.8,198,3500;A40.2,17,176,3450;A41.4,18.5,202,3875;A35.2,15.9,186,3050;A40.6,19,199,4000;"
+    "A38.8,17.6,191,3275;A41.5,18.3,195,4300;A39,17.1,191,3050;A44.1,18,210,4000;A38.5,17.9,190,3325;"
+    "A43.1,19.2,197,3500;A36.8,18.5,193,3500;A37.5,18.5,199,4475;A38.1,17.6,187,3425;"
+    "A41.1,17.5,190,3900;A35.6,17.5,191,3175;A40.2,20.1,200,3975;A37,16.5,185,3400;"
+    "A39.7,17.9,193,4250;A40.2,17.1,193,3400;A40.6,17.2,187,3475;A32.1,15.5,188,3050;"
+    "A40.7,17,190,3725;A37.3,16.8,192,3000;A39,18.7,185,3650;A39.2,18.6,190,4250;A36.6,18.4,184,3475;"
+    "A36,17.8,195,3450;A37.8,18.1,193,3750;A36,17.1,187,3700;A41.5,18.5,201,4000;G46.1,13.2,211,4500;"
+    "G50,16.3,230,5700;G48.7,14.1,210,4450;G50,15.2,218,5700;G47.6,14.5,215,5400;G46.5,13.5,210,4550;"
+    "G45.4,14.6,211,4800;G46.7,15.3,219,5200;G43.3,13.4,209,4400;G46.8,15.4,215,5150;"
+    "G40.9,13.7,214,4650;G49,16.1,216,5550;G45.5,13.7,214,4650;G48.4,14.6,213,5850;"
+    "G45.8,14.6,210,4200;G49.3,15.7,217,5850;G42,13.5,210,4150;G49.2,15.2,221,6300;"
+    "G46.2,14.5,209,4800;G48.7,15.1,222,5350;G50.2,14.3,218,5700;G45.1,14.5,215,5000;"
+    "G46.5,14.5,213,4400;G46.3,15.8,215,5050;G42.9,13.1,215,5000;G46.1,15.1,215,5100;"
+    "G44.5,14.3,216,4100;G47.8,15,215,5650;G48.2,14.3,210,4600;G50,15.3,220,5550;G47.3,15.3,222,5250;"
+    "G42.8,14.2,209,4700;G45.1,14.5,207,5050;G59.6,17,230,6050;G49.1,14.8,220,5150;"
+    "G48.4,16.3,220,5400;G42.6,13.7,213,4950;G44.4,17.3,219,5250;G44,13.6,208,4350;"
+    "G48.7,15.7,208,5350;G42.7,13.7,208,3950;G49.6,16,225,5700;G45.3,13.7,210,4300;G49.6,15,216,4750;"
+    "G50.5,15.9,222,5550;G43.6,13.9,217,4900;G45.5,13.9,210,4200;G50.5,15.9,225,5400;"
+    "G44.9,13.3,213,5100;G45.2,15.8,215,5300;G46.6,14.2,210,4850;G48.5,14.1,220,5300;"
+    "G45.1,14.4,210,4400;G50.1,15,225,5000;G46.5,14.4,217,4900;G45,15.4,220,5050;G43.8,13.9,208,4300;"
+    "G45.5,15,220,5000;G43.2,14.5,208,4450;G50.4,15.3,224,5550;G45.3,13.8,208,4200;"
+    "G46.2,14.9,221,5300;G45.7,13.9,214,4400;G54.3,15.7,231,5650;G45.8,14.2,219,4700;"
+    "G49.8,16.8,230,5700;G46.2,14.4,214,4650;G49.5,16.2,229,5800;G43.5,14.2,220,4700;"
+    "G50.7,15,223,5550;G47.7,15,216,4750;G46.4,15.6,221,5000;G48.2,15.6,221,5100;G46.5,14.8,217,5200;"
+    "G46.4,15,216,4700;G48.6,16,230,5800;G47.5,14.2,209,4600;G51.1,16.3,220,6000;G45.2,13.8,215,4750;"
+    "G45.2,16.4,223,5950;G49.1,14.5,212,4625;G52.5,15.6,221,5450;G47.4,14.6,212,4725;"
+    "G50,15.9,224,5350;G44.9,13.8,212,4750;G50.8,17.3,228,5600;G43.4,14.4,218,4600;"
+    "G51.3,14.2,218,5300;G47.5,14,212,4875;G52.1,17,230,5550;G47.5,15,218,4950;G52.2,17.1,228,5400;"
+    "G45.5,14.5,212,4750;G49.5,16.1,224,5650;G44.5,14.7,214,4850;G50.8,15.7,226,5200;"
+    "G49.4,15.8,216,4925;G46.9,14.6,222,4875;G48.4,14.4,203,4625;G51.1,16.5,225,5250;"
+    "G48.5,15,219,4850;G55.9,17,228,5600;G47.2,15.5,215,4975;G49.1,15,228,5500;G47.3,13.8,216,4725;"
+    "G46.8,16.1,215,5500;G41.7,14.7,210,4700;G53.4,15.8,219,5500;G43.3,14,208,4575;"
+    "G48.1,15.1,209,5500;G50.5,15.2,216,5000;G49.8,15.9,229,5950;G43.5,15.2,213,4650;"
+    "G51.5,16.3,230,5500;G46.2,14.1,217,4375;G55.1,16,230,5850;G44.5,15.7,217,4875;"
+    "G48.8,16.2,222,6000;G47.2,13.7,214,4925;G46.8,14.3,215,4850;G50.4,15.7,222,5750;"
+    "G45.2,14.8,212,5200;G49.9,16.1,213,5400;C46.5,17.9,192,3500;C50,19.5,196,3900;"
+    "C51.3,19.2,193,3650;C45.4,18.7,188,3525;C52.7,19.8,197,3725;C45.2,17.8,198,3950;"
+    "C46.1,18.2,178,3250;C51.3,18.2,197,3750;C46,18.9,195,4150;C51.3,19.9,198,3700;"
+    "C46.6,17.8,193,3800;C51.7,20.3,194,3775;C47,17.3,185,3700;C52,18.1,201,4050;C45.9,17.1,190,3575;"
+    "C50.5,19.6,201,4050;C50.3,20,197,3300;C58,17.8,181,3700;C46.4,18.6,190,3450;C49.2,18.2,195,4400;"
+    "C42.4,17.3,181,3600;C48.5,17.5,191,3400;C43.2,16.6,187,2900;C50.6,19.4,193,3800;"
+    "C46.7,17.9,195,3300;C52,19,197,4150;C50.5,18.4,200,3400;C49.5,19,200,3800;C46.4,17.8,191,3700;"
+    "C52.8,20,205,4550;C40.9,16.6,187,3200;C54.2,20.8,201,4300;C42.5,16.7,187,3350;C51,18.8,203,4100;"
+    "C49.7,18.6,195,3600;C47.5,16.8,199,3900;C47.6,18.3,195,3850;C52,20.7,210,4800;"
+    "C46.9,16.6,192,2700;C53.5,19.9,205,4500;C49,19.5,210,3950;C46.2,17.5,187,3650;"
+    "C50.9,19.1,196,3550;C45.5,17,196,3500;C50.9,17.9,196,3675;C50.8,18.5,201,4450;"
+    "C50.1,17.9,190,3400;C49,19.6,212,4300;C51.5,18.7,187,3250;C49.8,17.3,198,3675;"
+    "C48.1,16.4,199,3325;C51.4,19,201,3950;C45.7,17.3,193,3600;C50.7,19.7,203,4050;"
+    "C42.5,17.3,187,3350;C52.2,18.8,197,3450;C45.2,16.6,191,3250;C49.3,19.9,203,4050;"
+    "C50.2,18.8,202,3800;C45.6,19.4,194,3525;C51.9,19.5,206,3950;C46.8,16.5,189,3650;"
+    "C45.7,17,195,3650;C55.8,19.8,207,4000;C43.5,18.1,202,3400;C49.6,18.2,193,3775;C50.8,19,210,4100;"
+    "C50.2,18.7,198,3775"
+)
+_NAMES = {"A": "Adelie", "C": "Chinstrap", "G": "Gentoo"}
+_rows = _RAW.split(";")
+X_all = np.array([[float(v) for v in r[1:].split(",")] for r in _rows])
+y_all = np.array([_NAMES[r[0]] for r in _rows])
+_is_test = np.arange(len(y_all)) % 3 == 0          # every third penguin is held back
+X_train, y_train = X_all[~_is_test], y_all[~_is_test]
+X_test, y_test = X_all[_is_test], y_all[_is_test]
+
+# A decision tree, ready-made for this lesson. You'll write your own in the project.
+def _gini(y):
+    _, c = np.unique(y, return_counts=True)
+    p = c / len(y)
+    return 1 - np.sum(p ** 2)
+
+def _majority(y):
+    v, c = np.unique(y, return_counts=True)
+    return v[np.argmax(c)]
+
+def _best_split(X, y, features):
+    best = (None, None, float("inf"))
+    for f in features:
+        values = np.unique(X[:, f])
+        for t in (values[:-1] + values[1:]) / 2:
+            yes = X[:, f] <= t
+            score = (yes.sum() * _gini(y[yes]) + (~yes).sum() * _gini(y[~yes])) / len(y)
+            if score < best[2]:
+                best = (f, t, score)
+    return best
+
+def grow(X, y, max_depth=3, depth=0, pick_features=None):
+    """Grow a tree of nested dicts. pick_features() chooses the features each question may use."""
+    features = pick_features() if pick_features else range(X.shape[1])
+    leaf = {"leaf": _majority(y)}
+    if depth == max_depth or _gini(y) == 0:
+        return leaf
+    f, t, score = _best_split(X, y, features)
+    if f is None or score >= _gini(y):
+        return leaf
+    yes = X[:, f] <= t
+    return {"feature": f, "threshold": t,
+            "left": grow(X[yes], y[yes], max_depth, depth + 1, pick_features),
+            "right": grow(X[~yes], y[~yes], max_depth, depth + 1, pick_features)}
+
+def predict(tree, x):
+    while "leaf" not in tree:
+        tree = tree["left"] if x[tree["feature"]] <= tree["threshold"] else tree["right"]
+    return tree["leaf"]
+```
+
+## Trees are *shaky*
+
+Here's some trickier data: two interlocking crescents, class A and class B. There are 120 points to learn from and 120 held back for testing.
+
+Below, each tree learns from a slightly different random sample of the same 120 training points. (How the samples are made comes in a moment.) Press **Grow another tree** a few times.
+
+<ForestVote />
+
+The trees look quite different from each other, and so do their scores. On the 120 test points, these 50 trees range from 83% to 98% right. A single tree grown on all 120 training points scores 90%.
+
+A model whose answers swing with small changes to its training data has high **variance**. Deep trees are a textbook example: every question depends on the ones above it, so one different example near the top can change everything below.
+
+---
+
+## The wisdom of *crowds*
+
+In 1906, at a country fair in Plymouth, about 800 people paid to guess the weight of an ox once slaughtered and dressed. Francis Galton later studied the tickets. Most guesses were well off, but the middle guess was 1,207 pounds. The real weight was 1,198.
+
+Individual guesses were too high or too low in different ways, and in the middle those errors largely cancelled out. Shaky trees can work the same way: let many of them vote, and their separate mistakes outvote each other.
+
+<KeyIdea>
+Many models that make *different* mistakes, voting together, beat almost any one of them alone.
+</KeyIdea>
+
+The catch is "different". Grow 50 trees on exactly the same data and you get 50 copies of the same tree, with the same mistakes. A **random forest** uses two tricks to make each tree different.
+
+<Analogy title="Asking around">
+Asking one doctor the same question fifty times doesn't give you fifty opinions. Asking fifty doctors who trained in different places, and saw different patients, does.
+</Analogy>
+
+<DeepDive title="Why averaging helps, and when it doesn't">
+Take $B$ models whose predictions each have variance $\sigma^2$, with correlation $\rho$ between any two. Their average has variance
+
+$$
+\rho\,\sigma^2 + \frac{1-\rho}{B}\,\sigma^2
+$$
+
+More trees shrink the second term towards zero, but the first term stays. That's why a forest works so hard to make its trees **decorrelated** (small $\rho$): it's the only way to push the variance lower. Averaging does nothing for **bias**, so each tree is grown deep, with low bias and high variance, and the vote handles the variance (Hastie, Tibshirani & Friedman, *The Elements of Statistical Learning*, chapter 15).
+</DeepDive>
+
+---
+
+## Trick 1: *bootstrap* samples
+
+Give each tree its own dataset, made from the real one. Draw examples at random, one at a time, *putting each one back* before the next draw, until you have as many as you started with. This is a **bootstrap sample**. Some examples get drawn twice or more, and some not at all.
+
+<Predict
+  question="You draw a bootstrap sample from 228 penguins: 228 draws, putting each penguin back. Roughly what share of the 228 penguins appears in the sample at least once?"
+  min={0}
+  max={100}
+  step={1}
+  unit="%"
+  answer={63}
+  tolerance={6}
+  explain="About 63%. Each draw misses a given penguin with probability 227/228, so all 228 draws miss it with probability (227/228)^228 ≈ 0.37. The other 63% get in at least once."
+/>
+
+<BootstrapBag />
+
+Draw a few samples, then draw 100 more. With 20 penguins in the bag, the average settles near 64%. With more penguins it heads to 63.2%.
+
+```python exercise title="bootstrap(n, rng)" hint="rng.integers(0, n, n) draws n whole numbers from 0 to n − 1, with repeats allowed. That's exactly a bootstrap sample of row numbers."
+def bootstrap(n, rng):
+    # return an array of n row numbers between 0 and n - 1,
+    # drawn at random with replacement
+    ...
+```
+
+```python tests
+_rows = bootstrap(228, np.random.default_rng(1))
+assert len(_rows) == 228, "a bootstrap sample has as many draws as the original data: 228"
+assert min(_rows) >= 0 and max(_rows) <= 227, "row numbers should be between 0 and 227"
+assert len(set(_rows)) < 228, "with replacement, some rows should repeat (so fewer than 228 are distinct)"
+_share = np.mean([len(set(bootstrap(228, np.random.default_rng(s)))) / 228 for s in range(200)])
+assert 0.60 < _share < 0.66, f"about 63% of rows should appear in a sample, got {_share:.0%}. Are you drawing with replacement?"
+```
+
+```python solution
+def bootstrap(n, rng):
+    return rng.integers(0, n, n)
+```
+
+```python run title="How much of the data does each sample see?"
+rng = np.random.default_rng(0)
+shares = [len(np.unique(bootstrap(228, rng))) / 228 for _ in range(1000)]
+print(f"average share of penguins in a sample: {np.mean(shares):.1%}")
+print(f"smallest and largest: {min(shares):.1%} to {max(shares):.1%}")
+```
+
+Training on bootstrap samples and letting the trees vote is called **bagging**, short for bootstrap aggregating (Breiman, 1996).
+
+<DeepDive title="Out-of-bag examples">
+The chance that a given example is never drawn is $(1 - 1/n)^n$, which tends to $1/e \approx 0.368$ as $n$ grows. So every tree has about a third of the data it never saw: its **out-of-bag** examples. Ask each example's out-of-bag trees to vote on it, and you get an honest accuracy estimate without setting aside a validation set (Breiman, 2001).
+</DeepDive>
+
+---
+
+## Trick 2: random *features*
+
+Bootstrap samples alone still leave the trees alike. Whatever the sample, flipper length is likely to be the best first question for penguins, so most trees would open with it and make similar mistakes.
+
+So, at every question, a random forest lets the tree choose only from a random handful of the features. With four penguin features, each question might get two. Sometimes the strongest feature isn't on offer, and the tree has to find another way in. The trees end up asking different questions in different orders.
+
+That's a **random forest**: deep trees, each grown on its own bootstrap sample, each question restricted to a random subset of features, and a majority vote at the end (Breiman, 2001).
+
+<Quiz
+  question="Why does a random forest hide some features from each question?"
+  options={[
+    "To make each tree train faster",
+    "To make the trees different from each other, so their mistakes are less alike",
+    "Because some features are useless and should be ignored",
+    "To make each individual tree more accurate",
+  ]}
+  answer={1}
+  feedback={[
+    "It does make each question quicker to choose, but that's a side effect, not the reason.",
+    null,
+    "Every feature still gets used, though not at every question. The forest doesn't know in advance which features are useless.",
+    "Each tree usually gets a little worse. The forest gets better because the trees disagree in useful ways.",
+  ]}
+  explain="Averaging only helps if the voters make different mistakes. Hiding features at random stops every tree from asking the same strongest question first."
+/>
+
+---
+
+## Let them *vote*
+
+Now let the trees vote. Slide the number of trees and watch the test score and the shading.
+
+<ForestVote initialMode="forest" />
+
+One tree on its own scores 90%. Ten trees score 94%. From about 30 trees on, the forest settles at 96–97%. That's better than all but a few of the single trees, and it doesn't depend on getting a lucky one. The pale band along the boundary is where the trees disagree.
+
+Each tree gives one answer. The forest's answer is the most common one:
+
+```python exercise title="majority_vote(votes)" hint="np.unique(votes, return_counts=True) gives each answer and its count. Return the answer at position np.argmax(counts)."
+def majority_vote(votes):
+    # votes: a list of answers, like ["Gentoo", "Adelie", "Gentoo"]
+    # return the most common one
+    ...
+```
+
+```python tests
+assert majority_vote(["Gentoo", "Adelie", "Gentoo"]) == "Gentoo", "two Gentoo votes against one Adelie: Gentoo should win"
+assert majority_vote(["Adelie"]) == "Adelie", "a single vote wins"
+assert majority_vote(["Chinstrap"] * 3 + ["Adelie"] * 5 + ["Gentoo"] * 4) == "Adelie", "Adelie has the most votes (5)"
+```
+
+```python solution
+def majority_vote(votes):
+    values, counts = np.unique(votes, return_counts=True)
+    return values[np.argmax(counts)]
+```
+
+Now grow a forest of 25 penguin trees, with your `bootstrap` and `majority_vote`. Each question may use 2 of the 4 features.
+
+```python run title="A forest of penguin trees"
+rng = np.random.default_rng(0)
+forest, samples = [], []
+for _ in range(25):
+    rows = bootstrap(len(y_train), rng)
+    pick = lambda: rng.choice(4, 2, replace=False)      # 2 random features per question
+    forest.append(grow(X_train[rows], y_train[rows], max_depth=10, pick_features=pick))
+    samples.append(rows)
+
+def forest_says(x):
+    return majority_vote([predict(tree, x) for tree in forest])
+
+single = grow(X_train, y_train, max_depth=10)
+print("one deep tree, all the data:", sum(predict(single, x) == s for x, s in zip(X_test, y_test)), "of", len(y_test))
+print("forest of 25 trees:         ", sum(forest_says(x) == s for x, s in zip(X_test, y_test)), "of", len(y_test))
+```
+
+On the penguins the gain is small, 108 to 109 of 114, because one tree already does well. The forest helps most where single trees are shaky.
+
+---
+
+## Which features *matter*?
+
+A forest is harder to read than one tree: nobody wants to follow 25 flowcharts. But you can still ask which features it relies on. Every question lowers the impurity a little. Add up those drops for each feature, across every tree, and you get its **feature importance**.
+
+```python run autorun title="Feature importance"
+def importance(tree, X, y):
+    """Total drop in impurity (times group size) from each feature's questions."""
+    imp = np.zeros(X.shape[1])
+    if "leaf" in tree:
+        return imp
+    yes = X[:, tree["feature"]] <= tree["threshold"]
+    imp[tree["feature"]] += len(y) * _gini(y) - yes.sum() * _gini(y[yes]) - (~yes).sum() * _gini(y[~yes])
+    return imp + importance(tree["left"], X[yes], y[yes]) + importance(tree["right"], X[~yes], y[~yes])
+
+total = sum(importance(tree, X_train[rows], y_train[rows]) for tree, rows in zip(forest, samples))
+share = total / total.sum()
+for name, s in zip(FEATURES, share):
+    print(f"{name:<20} {s:.0%}")
+
+plt.barh(FEATURES, share)
+plt.gca().invert_yaxis()
+plt.xlabel("share of the total impurity drop")
+plt.show()
+```
+
+Flipper length and bill length carry most of the weight, then bill depth. Body mass adds little: once you know the other three, a penguin's weight says almost nothing new about its species.
+
+<DeepDive title="Careful with importance">
+Impurity-based importance is quick, but it's measured on training data and it favours features with many distinct values, which offer more thresholds to choose from (Strobl et al., 2007, "Bias in random forest variable importance measures"). A sturdier check is **permutation importance**: shuffle one feature's column in held-out data and measure how much accuracy drops (Breiman, 2001). Both measure what the model uses, not what causes what. And when two features carry the same information, they split the credit between them, so each can look less important than it is.
+</DeepDive>
+
+---
+
+## Forests in the *wild*
+
+On tables of numbers and categories, the kind of data in spreadsheets and databases, tree ensembles are a strong default. They need no rescaling, cope with features of very different kinds, and give good results with little tuning. A 2022 benchmark found they still beat deep neural networks on most of the medium-sized tabular datasets it tested (Grinsztajn, Oyallon & Varoquaux). For images, sound and text, neural networks are far ahead, as the rest of this course will show.
+
+<DeepDive title="Gradient boosting: trees in a row">
+A forest grows its trees independently and averages them. **Boosting** grows them one after another, each one aimed at what the ones before still get wrong.
+
+Gradient boosting starts with a simple guess. Each new tree is a small one, a few levels deep, fitted to the negative gradient of the loss with respect to the current predictions. For squared error, that's the residual: the error still left over. The new tree's output is scaled by a small learning rate and added on. It's gradient descent, as in chapter 3, except each step is a tree instead of a nudge to some weights (Friedman, 2001, "Greedy function approximation: a gradient boosting machine").
+
+A forest mostly reduces variance. Boosting mostly reduces bias, and it can overfit if you add too many trees, so the number of trees is chosen on a validation set. Libraries such as XGBoost (Chen & Guestrin, 2016) and LightGBM (Ke et al., 2017) made gradient-boosted trees fast enough for very large tables.
+</DeepDive>
+
+<Quiz
+  question="A forest of 500 trees scores 97% on new data, and a single tree 90%. What do you give up by using the forest?"
+  options={[
+    "Nothing: more trees is always better in every way",
+    "Readability and speed: there's no single flowchart to check, and each prediction asks 500 trees",
+    "Accuracy on the training data",
+    "The ability to handle more than two classes",
+  ]}
+  answer={1}
+  feedback={[
+    "Accuracy usually stops improving after a few hundred trees at most, while the cost keeps growing with every tree.",
+    null,
+    "Forests of deep trees usually fit their training data very well.",
+    "A majority vote works for any number of classes, as with the three penguin species.",
+  ]}
+  explain="A single tree is a flowchart a person can check and a few comparisons per prediction. A forest trades that away for steadier, more accurate answers."
+/>
+
+<Recap>
+
+- Deep trees have high **variance**: small changes in the data give very different trees.
+- A **random forest** grows many deep trees, each on a **bootstrap sample** (drawn with replacement, about 63% of the examples) and with a **random subset of features** at each question. Then they vote.
+- Voting cancels out mistakes that differ from tree to tree. On the crescents, 50 trees scored 97% where single trees ranged from 83% to 98%.
+- **Feature importance** adds up each feature's impurity drops across the forest.
+- **Gradient boosting** grows small trees one after another, each correcting the last.
+
+</Recap>
+
+Time to build it all from scratch. In the project, you'll grow a tree and then a forest that names penguin species from four measurements.

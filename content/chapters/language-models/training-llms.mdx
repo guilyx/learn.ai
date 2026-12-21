@@ -93,7 +93,7 @@ Now train it. Each step is gradient descent (chapter 3) on the cross-entropy los
 The loss falls from 3.76 towards 1.20, the best any model that sees one word of context can do on this text. Watch the writing change from word salad into sentence-shaped text. Then try a learning rate of 100: the loss jumps around, because each step overshoots, just like in the learning-rate lesson.
 
 <UnderTheHood title="How this relates to a real LLM">
-A real LLM replaces the 43 × 43 table with a transformer: embeddings, many layers of attention and feed-forward blocks, and an output layer that produces one logit per vocabulary token. The training loop is the same one you just watched. Feed in text, compute the cross-entropy of the next-token predictions, backpropagate (chapter 6), take a gradient step.
+A real LLM replaces the 43 × 43 table with a transformer: embeddings, many layers of attention and feed-forward blocks, and an output layer that produces one logit per vocabulary token. The training loop is the same one you just watched. Feed in text, compute the cross-entropy of the next-token predictions, backpropagate (chapter 8), take a gradient step.
 
 The differences are scale and engineering: optimisers like Adam instead of plain gradient descent, mini-batches of millions of tokens, a learning rate that warms up and then decays, and the work spread over thousands of chips.
 </UnderTheHood>

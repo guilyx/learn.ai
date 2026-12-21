@@ -155,7 +155,7 @@ Nobody hand-builds corner detectors in practice. You give a convolutional networ
 />
 
 <DeepDive title="From LeNet to today">
-LeCun and colleagues trained convolutional networks with backprop to read handwritten digits in 1989, and LeNet-5 (1998) read cheques for banks. In 2012 AlexNet won the ImageNet competition by a wide margin, using GPUs, ReLU and dropout, and started the deep learning boom. VGG (2014) showed that stacks of small 3 × 3 kernels work well; ResNet (2015) added skip connections and trained networks over 100 layers deep. Since 2020, Vision Transformers, which use the attention mechanism from chapter 9 on image patches, match or beat convolutional networks when trained on enough data. Convolutions remain common, especially where data or compute is limited.
+LeCun and colleagues trained convolutional networks with backprop to read handwritten digits in 1989, and LeNet-5 (1998) read cheques for banks. In 2012 AlexNet won the ImageNet competition by a wide margin, using GPUs, ReLU and dropout, and started the deep learning boom. VGG (2014) showed that stacks of small 3 × 3 kernels work well; ResNet (2015) added skip connections and trained networks over 100 layers deep. Since 2020, Vision Transformers, which use the attention mechanism from chapter 15 on image patches, match or beat convolutional networks when trained on enough data. Convolutions remain common, especially where data or compute is limited.
 </DeepDive>
 
 ---
@@ -199,7 +199,7 @@ for ax, im, title in zip(axes, [img, edges, pooled], ["image 16×16", "edges + R
 plt.show()
 ```
 
-From 256 pixels to 49 numbers, and the two sides of the face still stand out. Stack a few more of these blocks, end with an ordinary layer from chapter 5 that turns the last feature maps into class scores, and you have a **convolutional neural network** (CNN).
+From 256 pixels to 49 numbers, and the two sides of the face still stand out. Stack a few more of these blocks, end with an ordinary layer from chapter 7 that turns the last feature maps into class scores, and you have a **convolutional neural network** (CNN).
 
 <Recap>
 

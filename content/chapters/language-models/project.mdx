@@ -109,7 +109,7 @@ Each chunk remembers which section it came from. That's what lets you cite it la
 
 To compare a question with a chunk, turn both into vectors. Give each word in the handbook one position in the vector, and count how often it appears. That's a **bag of words**.
 
-Some words say more than others. "pvc" appears in one chunk, "cost" in several. So multiply each count by the word's **IDF** (inverse document frequency): bigger for rarer words. Count × IDF is called **TF-IDF**. Finally, scale the vector to length 1, so that a dot product between two vectors is their cosine similarity (chapter 8).
+Some words say more than others. "pvc" appears in one chunk, "cost" in several. So multiply each count by the word's **IDF** (inverse document frequency): bigger for rarer words. Count × IDF is called **TF-IDF**. Finally, scale the vector to length 1, so that a dot product between two vectors is their cosine similarity (chapter 14).
 
 ```python exercise title="embed(text)" hint="v = np.zeros(len(VOCAB)); for each word in tokenize(text) that is in INDEX, v[INDEX[word]] += 1. Then v = v * IDF, and divide by np.linalg.norm(v) if it isn't 0."
 VOCAB = sorted({w for c in CHUNKS for w in tokenize(c["text"])})

@@ -13,6 +13,12 @@ export const WEBHOOK_SECRET = "whsec_" + Buffer.from("learnai-e2e-webhook-secret
 process.env.E2E_WEBHOOK_SECRET = WEBHOOK_SECRET;
 process.env.E2E_OUTBOX = OUTBOX;
 
+/**
+ * E2E_DATABASE_URL=postgres://…  run against a real Postgres (fresh database, migrated) instead of PGlite.
+ * E2E_PROD=1                     build and run the production server (next start), like Vercel.
+ */
+const prod = process.env.E2E_PROD === "1";
+
 export default defineConfig({
   testDir: "tests/e2e",
   timeout: 90_000,
@@ -21,15 +27,17 @@ export default defineConfig({
   reporter: [["list"]],
   use: { baseURL: "http://localhost:3300", ...devices["Desktop Chrome"], timezoneId: "UTC" },
   webServer: {
-    command: "npx next dev -p 3300",
+    command: prod ? "npx next build && npx next start -p 3300" : "npx next dev -p 3300",
     url: "http://localhost:3300",
-    timeout: 120_000,
+    timeout: prod ? 600_000 : 120_000,
     reuseExistingServer: false,
     env: {
-      DATABASE_URL: `pglite:.data/${run}/db`,
+      DATABASE_URL: process.env.E2E_DATABASE_URL || `pglite:.data/${run}/db`,
+      // Production mode still lets tests simulate the clock (?now=) and use the file outbox.
+      ...(prod ? { LEARNAI_TEST: "1" } : {}),
       EMAIL_TRANSPORT: "file",
       EMAIL_OUTBOX_DIR: OUTBOX,
-      NEXT_DIST_DIR: ".next-e2e",
+      NEXT_DIST_DIR: prod ? ".next-e2e-prod" : ".next-e2e",
       ADMIN_EMAILS: "admin@example.com",
       // Tests drive the email scheduler with a simulated clock instead.
       EMAIL_TICK_ON_TRAFFIC: "0",

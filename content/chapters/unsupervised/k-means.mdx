@@ -1,0 +1,200 @@
+## Drop some *centres*
+
+You can see three groups in a cloud of dots at a glance. A computer needs a procedure. The most widely used one is **k-means**, and it fits in five lines:
+
+1. Choose **k**, the number of groups you want.
+2. Put k **centres** somewhere, for example on k of the points.
+3. **Assign**: every point joins the group of its nearest centre.
+4. **Update**: every centre moves to the average position of the points in its group.
+5. Repeat steps 3 and 4 until no point changes group.
+
+The name says what you end up with: k groups, each summed up by its mean. A group's centre is also called its **centroid**.
+
+```python setup
+import numpy as np
+import matplotlib.pyplot as plt
+
+rng = np.random.default_rng(4)
+middles = np.array([[-0.5, 0.4], [0.45, 0.42], [0.0, -0.45]])
+X = np.concatenate([m + rng.normal(0, 0.16, size=(30, 2)) for m in middles])
+
+def plot_groups(X, labels, centres):
+    for j in range(len(centres)):
+        plt.scatter(X[labels == j, 0], X[labels == j, 1], s=25)
+    plt.scatter(centres[:, 0], centres[:, 1], marker="X", s=240, c=[f"C{j}" for j in range(len(centres))],
+                edgecolors=plt.rcParams["text.color"], linewidths=1.5)
+    plt.gca().set_aspect("equal")
+    plt.show()
+```
+
+---
+
+## Step *through* it
+
+Here are 90 points and three centres. Press **1 · Assign points**: every point takes the colour of its nearest centre. The shaded regions show each centre's territory, everywhere closer to it than to any other centre.
+
+<KMeansStepper />
+
+Then press **2 · Move centres**. The ochre arrows show each centre jumping to the middle of its points. Keep alternating until the status says *settled*.
+
+From this start it settles after four rounds. Watch the total squared distance: 30.72 after the first assignment, then 17.75, 16.00, 12.88, 8.72, 4.90, 4.71, and finally 4.69. It goes down at every step.
+
+Now drag a centre somewhere else and run it again. From most starts, the centres find their way to the three groups.
+
+---
+
+## Why it always *settles*
+
+The readout tracks one number: the **total squared distance** from every point to its own centre. Both steps can only shrink it, or leave it the same.
+
+- **Assign** moves each point to its nearest centre, so no point's distance can grow.
+- **Update** moves each centre to the mean of its points, and the mean is the one spot with the smallest total squared distance to a group of points.
+
+A number that never goes up, with only so many ways to split 90 points into groups, has to stop changing. When an assign step moves no points, the update step can't move any centres, and k-means has settled.
+
+<KeyIdea>
+k-means repeats two steps that each *shrink* the same number, like gradient descent in chapter 3, but with no slopes and no learning rate.
+</KeyIdea>
+
+<UnderTheHood title="Why the mean is the best centre">
+For a group of points $x_1, \dots, x_m$ and a centre $c$, the total squared distance is
+
+$$
+S(c) = \sum_{i=1}^{m} \lVert x_i - c \rVert^2
+$$
+
+Its slope with respect to $c$ is $-2 \sum_i (x_i - c)$. Setting that to zero gives $m\,c = \sum_i x_i$, so $c$ is the mean. $S$ is a bowl (a sum of squares), so this flat spot is the bottom. That's the update step.
+</UnderTheHood>
+
+<Quiz
+  question="During k-means, can the total squared distance go up after a 'move centres' step?"
+  options={["Yes, if a centre has to move a long way", "No: it can only fall or stay the same", "Only when k is bigger than 3"]}
+  answer={1}
+  feedback={["A long move doesn't matter: the new spot, the mean, is still the closest possible point to that group overall.", null, "The argument doesn't depend on k at all."]}
+  explain="Each centre moves to the mean of its group, which has the smallest possible total squared distance to that group. So every group's total can only fall or stay put."
+/>
+
+---
+
+## Bad *starts*
+
+This time the start is unlucky. Two centres begin inside the same group, and the third sits between the other two groups. Press **Run to the end**.
+
+<KMeansStepper start="bad" showRandom />
+
+It settles, but on a poor answer: one group split in two, and two groups lumped together. The total is 19.40, about four times the 4.69 from the good start. It will never get out, because no single assign or move step makes things better.
+
+This is a **local minimum**, like a dip in the loss landscape in chapter 3 that isn't the lowest point. Press **Random start** a few times to see different starts. Most settle at 4.69. Some don't.
+
+The usual fixes:
+
+- **Restart.** Run k-means several times from different random starts and keep the run with the lowest total.
+- **Spread the starts.** Choose starting centres far apart from each other, so two rarely land in one group. The common recipe is called **k-means++**.
+
+<Quiz
+  question="Why can't k-means escape the bad start by itself?"
+  options={["It ran out of steps", "Every single step it could take would leave the total the same or make it worse, so it stops", "The starting centres were too far from the points"]}
+  answer={1}
+  feedback={["It stopped because nothing changed, not because of a step limit.", null, "Centres can travel any distance in one move. The trouble is where the groups end up, not how far away they start."]}
+  explain="k-means only takes steps that lower the total. Getting from the bad answer to the good one would need a centre to cross from one group to another, which first makes the total worse."
+/>
+
+<DeepDive title="Lloyd's algorithm, and how hard clustering is">
+This version of k-means is Lloyd's algorithm (Stuart Lloyd, 1957, published in 1982). Finding the grouping with the lowest possible total is NP-hard in general, so practical k-means settles for a local minimum and uses restarts. k-means++ (Arthur and Vassilvitskii, 2007) picks each new starting centre at random with probability proportional to its squared distance from the nearest centre already chosen. That's guaranteed to be within a factor of about $8(\ln k + 2)$ of the best total, on average, before Lloyd's steps even begin. Each round costs $O(n \cdot k \cdot d)$ for $n$ points in $d$ dimensions.
+</DeepDive>
+
+---
+
+## Your turn: the *assign* step
+
+`X` is a NumPy array with one row per point: 90 rows, 2 columns. `centres` has one row per centre. Return, for each point, the index of its nearest centre.
+
+Squared distance is enough: the nearest centre is the same whether or not you take the square root.
+
+```python exercise title="assign(X, centres)" hint="X[:, None, :] - centres[None, :, :] gives every point minus every centre, shape (90, k, 2). Square it, .sum(axis=2) for squared distances, shape (90, k). Then .argmin(axis=1)."
+def assign(X, centres):
+    # return an array of length len(X): the index of each point's nearest centre
+    ...
+```
+
+```python tests
+_pts = np.array([[0.0, 0.0], [1.0, 1.0], [0.9, 0.0], [0.2, 0.9]])
+_c = np.array([[0.0, 0.0], [1.0, 1.0]])
+assert list(assign(_pts, _c)) == [0, 1, 0, 1], f"expected [0, 1, 0, 1], got {list(assign(_pts, _c))}"
+assert assign(X, X[:3]).shape == (90,), "return one label per point"
+assert list(assign(_pts, np.array([[5.0, 5.0]]))) == [0, 0, 0, 0], "with a single centre, every point joins it"
+```
+
+```python solution
+def assign(X, centres):
+    d2 = ((X[:, None, :] - centres[None, :, :]) ** 2).sum(axis=2)
+    return d2.argmin(axis=1)
+```
+
+<UnderTheHood title="Broadcasting, slowly">
+`X[:, None, :]` has shape (90, 1, 2) and `centres[None, :, :]` has shape (1, 3, 2). NumPy stretches both to (90, 3, 2) when you subtract, so you get every point minus every centre without a loop. Summing the squares over the last axis gives a (90, 3) table: row $i$, column $j$ is the squared distance from point $i$ to centre $j$. `argmin(axis=1)` picks the smallest in each row.
+</UnderTheHood>
+
+---
+
+## Your turn: the *update* step
+
+Move each centre to the mean of its points. If a centre has no points at all, leave it where it was: there's nothing to average.
+
+```python exercise title="update(X, labels, centres)" hint="new = centres.copy(), then for j in range(len(centres)): if np.any(labels == j), set new[j] = X[labels == j].mean(axis=0)."
+def update(X, labels, centres):
+    # return a new array of centres
+    ...
+```
+
+```python tests
+_pts = np.array([[0.0, 0.0], [2.0, 0.0], [5.0, 5.0]])
+_new = update(_pts, np.array([0, 0, 1]), np.array([[1.0, 1.0], [4.0, 4.0], [9.0, 9.0]]))
+assert np.allclose(_new[0], [1.0, 0.0]), f"centre 0 should move to the mean of its points, (1, 0), got {_new[0]}"
+assert np.allclose(_new[1], [5.0, 5.0]), "centre 1 should move onto its only point"
+assert np.allclose(_new[2], [9.0, 9.0]), "centre 2 has no points, so it should stay at (9, 9)"
+```
+
+```python solution
+def update(X, labels, centres):
+    new = centres.copy()
+    for j in range(len(centres)):
+        if np.any(labels == j):
+            new[j] = X[labels == j].mean(axis=0)
+    return new
+```
+
+Now run the whole loop. It starts all three centres on points from the same group, a poor start, and prints the total after each round.
+
+```python run title="k-means, start to finish"
+centres = X[[0, 1, 2]].copy()           # three points from the same group
+labels = assign(X, centres)
+for step in range(1, 21):
+    centres = update(X, labels, centres)
+    new_labels = assign(X, centres)
+    changed = (new_labels != labels).sum()
+    labels = new_labels
+    total = ((X - centres[labels]) ** 2).sum()
+    print(f"round {step}: {changed:>2} points changed group, total {total:.2f}")
+    if changed == 0:
+        break
+
+plot_groups(X, labels, centres)
+```
+
+This one recovers: the total falls from 18.18 to 4.44 in five rounds, and the centres end up in the three groups.
+
+---
+
+## The *recap*
+
+<Recap>
+
+- **k-means** alternates two steps: **assign** each point to its nearest centre, **update** each centre to the mean of its points.
+- Both steps shrink the **total squared distance**, so it always settles.
+- It settles on a **local minimum**, which depends on the start. Restart several times, or spread the starts out (k-means++).
+- Your `assign` and `update` are the whole algorithm, in a few lines of NumPy.
+
+</Recap>
+
+Next: k-means needs you to choose k. How do you know how many groups there are?

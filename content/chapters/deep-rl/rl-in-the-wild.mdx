@@ -1,0 +1,225 @@
+## Same loop, bigger *worlds*
+
+Everything in this chapter so far ran on a pole and a cart. The same loop, look, act, get a reward, improve the policy, has been scaled up to problems nobody could write rules for. Pick a world below. The words stay the same. Only what fills them changes.
+
+<RLWorlds />
+
+The rest of this lesson takes them one at a time: what each one learned, how, and what it cost.
+
+---
+
+## Atari from *pixels*
+
+In 2015, DeepMind's **DQN** (Mnih et al., *Nature*) learned 49 Atari 2600 games with one recipe. It saw only what a player sees, the screen, plus the score. The network shape, learning rate and every other setting were the same for every game.
+
+Its network was a convolutional network like the ones in chapter 10. The input was the last four screen images, shrunk to 84 × 84 grey pixels, so it could tell which way things were moving. The output was one Q-value per joystick move. Training was Q-learning with the replay buffer and target network from the first lesson.
+
+Across the 49 games it played at about the level of a professional human games tester, scoring more than 75% of the tester's score in 29 of them. In Breakout it found the strategy good players use: dig a tunnel up the side of the wall, then send the ball behind it to smash bricks from above.
+
+It was also hungry. Each game took 50 million frames of training, about 38 days of play by the paper's count. And on games where rewards are rare, it got almost nowhere. In Montezuma's Revenge you have to cross several rooms before the score ever changes; DQN scored 0. Random actions almost never reach a reward, so there's nothing to learn from.
+
+---
+
+## Go: *AlphaGo*
+
+Go has more possible board positions than there are atoms in the observable universe. Beating a top professional was thought to be at least a decade away. In 2016, **AlphaGo** (Silver et al., *Nature*) beat the European champion Fan Hui 5–0, and then, in March, the world-class player Lee Sedol 4–1.
+
+It was built in stages:
+
+1. A **policy network**, a 13-layer convolutional network, learned to copy expert moves from 30 million positions of human games. That's supervised learning, like chapter 10, and it predicted the expert's move 57% of the time.
+2. That policy then played against earlier versions of itself and was improved with **policy gradients**: the update from the last lesson, with the game's result as the return.
+3. A **value network** learned to predict the winner from a position, using positions from those self-play games.
+4. During a game, a tree search used both networks to look ahead.
+
+The next year, **AlphaGo Zero** (Silver et al., 2017) dropped the human games entirely and learned from self-play alone. It beat the version that had played Lee Sedol 100 games to 0.
+
+<Quiz
+  question="A game of Go gives a single reward, +1 or −1, after about 200 moves. With γ = 1, what return does REINFORCE give each of the winner's moves?"
+  options={[
+    "+1 for the last move only, 0 for the rest",
+    "+1 for every move",
+    "+1/200 for each move",
+    "It can't learn without a reward after every move",
+  ]}
+  answer={1}
+  feedback={[
+    "The return counts every reward *after* a move, and the final +1 comes after all of them.",
+    null,
+    "Nothing divides the reward up. Every move sees the whole final result.",
+    "It can: the return carries the final reward back to every move that came before it.",
+  ]}
+  explain="Every move is followed by the same final +1, so every one is made a bit more likely. Good moves and lucky ones get the same credit from a single game; only over many games do the moves that really win stand out. That's why it took millions of games."
+/>
+
+---
+
+## Robots learn in *simulation*
+
+A real robot can't fall over 50 million times. It's slow, it breaks, and someone has to pick it up. So most robot learning happens in a physics simulator, exactly like your cart-pole, and the trained policy is then moved onto the real machine. This is called **sim-to-real**.
+
+The catch: no simulator is perfect. Real motors have delays, real floors have different friction, real parts don't weigh exactly what the drawings say. A policy that's perfect in one simulator can fail on the real thing. The standard trick is **domain randomisation**: change the masses, friction and delays a little in every training episode, so the policy has to work across all of them. The real world is then one more variation it has already coped with.
+
+Two well-known examples:
+
+- **ANYmal** (Hwangbo et al., 2019), a four-legged robot, learned in simulation to follow speed commands and to get up after falling, then did both on the real robot.
+- **OpenAI's robot hand** (2018–2019) learned in simulation to turn a block, and then a Rubik's cube, in its fingers. The sequence of cube moves came from a standard solving algorithm; what the network learned was the finger control.
+
+Both were trained with policy-gradient methods: the idea from the last lesson, with a value network as the baseline and some extra care so each update can't move the policy too far.
+
+---
+
+## Chat assistants learn from *feedback*
+
+Chapter 16 will show how an assistant is made in three stages: pre-training on text, fine-tuning on example conversations, then **preference tuning**. That last stage is reinforcement learning, and this chapter has all the pieces.
+
+**RLHF** (reinforcement learning from human feedback), as described for InstructGPT (Ouyang et al., 2022):
+
+1. The fine-tuned model writes several replies to the same prompt. People rank them.
+2. A **reward model** learns to predict which reply people would prefer.
+3. The language model is tuned with **PPO**, a policy-gradient method, to write replies the reward model scores highly, with a penalty for drifting too far from how it wrote before.
+
+In RL words: the language model is the **policy**. The **state** is the prompt plus the reply so far. Each **action** is the next token. An episode is one whole reply, and the **reward** is the reward model's score at the end. Policy gradients make tokens in well-scored replies more likely, just as your cart-pole policy made pushes in long episodes more likely.
+
+It worked: people preferred replies from the 1.3-billion-parameter InstructGPT to those of the 175-billion-parameter GPT-3, a model more than 100 times its size.
+
+<UnderTheHood title="PPO in one paragraph">
+PPO (proximal policy optimisation, Schulman et al., 2017) is REINFORCE with two upgrades. The baseline is a learned **value network** that predicts the return from each state, so the advantage is "how much better than expected was this?" at every step. And each update is **clipped**: if the new policy's probability for an action moves more than about 20% away from the old one, the extra push is ignored. That lets PPO take several gradient steps on the same batch of experience without the policy lurching. In RLHF, the per-token reward also includes the drift penalty: a small cost whenever the tuned model's probability for a token is far from the fine-tuned model's.
+</UnderTheHood>
+
+---
+
+## Train a *reward model*
+
+How does a reward model learn from rankings? It gives each reply a score $r$. The chance that people prefer reply A over reply B is modelled as the sigmoid of the difference in scores, $\sigma(r_A - r_B)$, the same squash as in chapter 4. (Statisticians know this as the Bradley–Terry model, from 1952.) Training makes the preferred reply's score higher than the other's, by minimising
+
+$$
+\text{loss} = -\log \sigma(r_\text{chosen} - r_\text{rejected})
+$$
+
+```python setup
+import numpy as np
+
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+# A toy: replies differ only in length, 1 to 20 sentences.
+lengths = np.arange(1, 21)
+start = np.exp(-(lengths - 4) ** 2 / (2 * 1.5 ** 2))
+start /= start.sum()                          # how often the starting model writes each length
+quality = 1 - ((lengths - 6) / 4) ** 2         # what people really think: best at 6 sentences
+
+# 500 comparisons between pairs of replies from the starting model
+_rng = np.random.default_rng(0)
+_a = _rng.choice(lengths, 500, p=start)
+_b = _rng.choice(lengths, 500, p=start)
+_prefer_a = _rng.random(500) < sigmoid(3 * (quality[_a - 1] - quality[_b - 1]))
+chosen = np.where(_prefer_a, _a, _b)           # length of the reply people preferred
+rejected = np.where(_prefer_a, _b, _a)         # length of the other one
+```
+
+```python exercise title="preference_loss(r_chosen, r_rejected)" hint="Subtract, squash and take the log: -np.log(sigmoid(r_chosen - r_rejected)). Wrap it in np.mean so it averages over many pairs. np.asarray lets lists work too."
+def preference_loss(r_chosen, r_rejected):
+    # scores for the preferred replies and the others: numbers or arrays of the same length
+    # return the average of -log(sigmoid(r_chosen - r_rejected))
+    ...
+```
+
+```python tests
+assert np.isclose(preference_loss(2.0, 2.0), np.log(2)), "equal scores mean the model is 50/50, so the loss is -log(0.5) = log 2 ≈ 0.693"
+assert preference_loss(10.0, 0.0) < 0.001, "when the chosen reply scores far higher, the loss should be close to 0"
+assert preference_loss(0.0, 10.0) > 9, "when the rejected reply scores far higher, the loss should be large (about 10)"
+assert np.isclose(preference_loss([1.0, 3.0], [0.0, 3.0]), (-np.log(sigmoid(1.0)) + np.log(2)) / 2), "with arrays, return the mean loss over all the pairs"
+```
+
+```python solution
+def preference_loss(r_chosen, r_rejected):
+    return np.mean(-np.log(sigmoid(np.asarray(r_chosen) - np.asarray(r_rejected))))
+```
+
+Now fit a tiny reward model. The toy data is already loaded: 500 pairs of replies that differ only in length, compared by people who like about 6 sentences best. The reward model has one number to learn: points per sentence.
+
+```python run title="Fit a one-number reward model"
+slope = 0.0
+d = chosen - rejected
+for _ in range(300):
+    grad = -np.mean((1 - sigmoid(slope * d)) * d)     # slope of the preference loss
+    slope -= 0.1 * grad
+print(f"reward model: {slope:.3f} points per sentence")
+print(f"loss {preference_loss(slope * chosen, slope * rejected):.3f}, versus {np.log(2):.3f} for a coin flip")
+print(f"people chose the longer reply in {np.mean(chosen > rejected):.0%} of pairs, the shorter in {np.mean(chosen < rejected):.0%}")
+```
+
+The starting model mostly writes 2 to 6 sentences, and in that range longer really is better. So the reward model learns a simple rule: each extra sentence is worth about 0.57 points. It has never seen a 12-sentence reply. Hold on to that.
+
+---
+
+## Reward *hacking*
+
+In chapter 12 you met **reward hacking**: the boat that circled a lagoon hitting the same targets forever instead of finishing the race. An agent optimises exactly what you measure, not what you meant.
+
+With RLHF the danger is sharper, because the reward is itself a learned model, with blind spots. Push the policy hard against it and the policy finds them. Here is the toy reward model you fitted a moment ago. Slide to push harder on it.
+
+<RewardHackDial />
+
+At first, pushing helps: replies get a little longer and people like them more. Push further and the replies keep growing, the reward model's score keeps climbing, and what people actually think falls off a cliff. The policy has learned to please the reward model, not the people.
+
+That's what the drift penalty in step 3 of RLHF is for. It charges the policy for moving away from the fine-tuned model, which keeps it near the replies the reward model was trained on, where it can be trusted.
+
+<UnderTheHood title="It happens with real models too">
+Gao, Schulman and Hilton (2022) measured it: as a policy was optimised harder against a reward model, a separate "gold-standard" judge's score first rose, then fell, while the reward model's own score kept rising. Real reward models do tend to favour longer answers (Singhal et al., 2023), and raters' liking for agreement can teach flattery: the **sycophancy** you'll meet in chapter 16.
+
+Here is the toy from the visual, using the reward model you fitted:
+
+```python run title="The same toy, pushed harder and harder"
+for push in [0, 1, 2, 4, 8]:
+    p = start * np.exp(push * slope * lengths)
+    p /= p.sum()
+    print(f"push {push}: average length {p @ lengths:4.1f}   reward model {p @ (slope * lengths):5.2f}   people {p @ quality:+.2f}")
+```
+</UnderTheHood>
+
+<DeepDive title="Why the tuned policy has that shape">
+RLHF maximises the reward minus a penalty for drift, measured by the KL divergence from the starting policy $\pi_0$:
+
+$$
+\max_\pi \; \mathbb{E}_{y \sim \pi}[r(y)] - \beta\, \mathrm{KL}(\pi \,\|\, \pi_0)
+$$
+
+This has an exact solution: $\pi^*(y) \propto \pi_0(y)\, e^{r(y)/\beta}$. Each reply's probability is the starting model's, tilted by its reward. The visual's "push" is $1/\beta$: a strong penalty (large $\beta$) keeps the policy near $\pi_0$, a weak one lets the reward take over.
+
+For a language model there are far too many possible replies to compute this directly, which is why PPO samples replies and follows the policy gradient instead. DPO (Rafailov et al., 2023) uses the same equation the other way round: it rewrites the reward in terms of the policy, and trains on the preference pairs directly, with no separate reward model and no RL loop.
+</DeepDive>
+
+<Quiz
+  question="Why does RLHF penalise the policy for drifting far from the fine-tuned model?"
+  options={[
+    "To make training faster",
+    "Because the reward model is only reliable near the kind of replies it was trained on",
+    "Because drifting uses more memory",
+    "To stop the model learning anything new",
+  ]}
+  answer={1}
+  feedback={[
+    "Speed isn't the reason. The penalty can even slow the reward's rise.",
+    null,
+    "The policy is the same size wherever its weights end up.",
+    "The policy still improves. The penalty limits how far it can chase the reward model into territory the reward model knows nothing about.",
+  ]}
+  explain="A reward model is a learned guess at what people want, fitted on replies like the starting model's. Far from those, its guesses can be badly wrong, and a strong optimiser will find exactly those mistakes. Keeping the policy close keeps it where the reward model can be trusted."
+/>
+
+---
+
+## The *recap*
+
+<Recap>
+
+- **DQN** (2015) learned 49 Atari games from pixels and the score with one recipe, but needed about 38 days of play per game and failed where rewards are rare.
+- **AlphaGo** (2016) copied human experts, then improved with policy gradients through self-play, and beat Lee Sedol. AlphaGo Zero (2017) needed no human games.
+- **Robots** learn in simulation with randomised physics, then move to the real machine.
+- **RLHF** trains a reward model on human comparisons, $-\log \sigma(r_\text{chosen} - r_\text{rejected})$, then tunes the language model with a policy-gradient method.
+- **Reward hacking**: optimise a flawed reward hard enough and its flaws win. A drift penalty keeps the policy where the reward can be trusted.
+
+</Recap>
+
+Time to build one. In the project you'll write the cart-pole, then train a policy that keeps the pole up for the full 10 seconds.

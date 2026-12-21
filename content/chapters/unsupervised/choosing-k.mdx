@@ -1,0 +1,204 @@
+## k is *your* call
+
+k-means needs k before it starts. Ask for three groups and you get three, whatever the data looks like.
+
+With labelled data you'd try a few values and check the accuracy. Here there's no answer key. You need a score that comes from the groups themselves.
+
+The obvious candidate is the number k-means already shrinks: the total squared distance from every point to its own centre. It has a name, **inertia**:
+
+$$
+\text{inertia} = \sum_{i} \lVert x_i - c_{g(i)} \rVert^2
+$$
+
+In words: for each point, measure the distance to the centre of its group $g(i)$, square it, and add them all up. Small inertia means tight groups.
+
+```python setup
+import numpy as np
+import matplotlib.pyplot as plt
+
+rng = np.random.default_rng(7)
+middles = np.array([[-0.5, 0.45], [0.42, 0.52], [0.5, -0.38], [-0.35, -0.5]])
+X = np.concatenate([m + rng.normal(0, 0.13, size=(30, 2)) for m in middles])
+
+def kmeans(X, k, tries=10, seed=0):
+    """k-means, best of several random starts. Returns (centres, labels)."""
+    r = np.random.default_rng(seed)
+    best = None
+    for _ in range(tries):
+        centres = X[r.choice(len(X), k, replace=False)]
+        for _ in range(100):
+            labels = ((X[:, None, :] - centres[None, :, :]) ** 2).sum(axis=2).argmin(axis=1)
+            new = np.array([X[labels == j].mean(axis=0) if np.any(labels == j) else centres[j] for j in range(k)])
+            if np.allclose(new, centres):
+                break
+            centres = new
+        score = ((X - centres[labels]) ** 2).sum()
+        if best is None or score < best[0]:
+            best = (score, centres, labels)
+    return best[1], best[2]
+```
+
+---
+
+## Look for the *elbow*
+
+These 120 points were made from four groups of different sizes. Slide k from 1 to 8 and watch both sides: the groups k-means finds, and the inertia for every k. Each k is the best of 10 random starts.
+
+<ElbowExplorer />
+
+Inertia always falls as k grows. More centres means every point has a centre closer to it. With 120 centres, one per point, it would be 0. So "lowest inertia" can't be the rule: it always picks the biggest k.
+
+Instead, look for the **elbow**: the k where the curve stops falling steeply and flattens out. Before the elbow, each extra centre splits a real group off. After it, each extra centre only chops an existing group into pieces.
+
+<Predict
+  question="Look at the inertia chart. At what k is the elbow?"
+  min={1}
+  max={8}
+  step={1}
+  answer={4}
+  tolerance={0}
+  explain="Going from 3 groups to 4 cuts inertia from 16.2 to 3.8. Going from 4 to 5 only takes it to 3.2. The fourth centre found a real group. The fifth only split one."
+/>
+
+---
+
+## Your turn: *inertia*
+
+Write inertia in NumPy. `centres[labels]` gives each point its own centre, one row per point.
+
+```python exercise title="inertia(X, labels, centres)" hint="centres[labels] has the same shape as X. Subtract, square, and .sum() everything."
+def inertia(X, labels, centres):
+    # total squared distance from each point to its own centre
+    ...
+```
+
+```python tests
+_pts = np.array([[0.0, 0.0], [2.0, 0.0], [10.0, 10.0]])
+_c = np.array([[1.0, 0.0], [10.0, 10.0]])
+assert abs(inertia(_pts, np.array([0, 0, 1]), _c) - 2.0) < 1e-9, f"two points 1 away from their centre and one on it should give 2.0, got {inertia(_pts, np.array([0, 0, 1]), _c)}"
+assert inertia(_c, np.array([0, 1]), _c) == 0, "points sitting on their centres have inertia 0"
+_cc, _ll = kmeans(X, 4)
+assert abs(inertia(X, _ll, _cc) - 3.23) < 0.01, f"for k = 4 on X expected about 3.23, got {inertia(X, _ll, _cc):.2f}"
+```
+
+```python solution
+def inertia(X, labels, centres):
+    return ((X - centres[labels]) ** 2).sum()
+```
+
+Now draw your own elbow plot. This uses a different set of 120 points, also made from four groups.
+
+```python run title="The elbow, in Python"
+ks = range(1, 9)
+scores = []
+for k in ks:
+    centres, labels = kmeans(X, k)
+    scores.append(inertia(X, labels, centres))
+    print(f"k = {k}: inertia {scores[-1]:.2f}")
+
+plt.plot(list(ks), scores, marker="o")
+plt.xlabel("k")
+plt.ylabel("inertia")
+plt.show()
+```
+
+Same story: 13.58 at k = 3, 3.23 at k = 4, then only small drops.
+
+---
+
+## The *silhouette*
+
+Elbows aren't always sharp. A second opinion is the **silhouette**, which asks of every point: is it much closer to its own group than to the next one?
+
+For one point:
+
+- **a** = its average distance to the other points in its own group,
+- **b** = its average distance to the points of the nearest other group,
+- silhouette = (b − a) ÷ the larger of a and b.
+
+Near 1, the point sits snugly inside its group. Near 0, it's on a border. Below 0, it's closer to another group: probably in the wrong one. Average over all points to score the whole clustering. Unlike inertia, the average can go down when you add groups, so you look for the highest.
+
+<ElbowExplorer score="silhouette" initialK={4} />
+
+Here the silhouette peaks at k = 4, with 0.74. Slide to k = 5 and watch one group split: points along the new border fade, and the average drops to 0.66.
+
+<Quiz
+  question="One point has a silhouette of −0.3. What does that suggest?"
+  options={["It sits snugly inside its group", "It's exactly on the border between two groups", "On average it's closer to another group's points than to its own: it's probably in the wrong group"]}
+  answer={2}
+  feedback={["Snug points score close to 1.", "A point right on a border scores close to 0.", null]}
+  explain="Negative means b < a: the neighbouring group is, on average, nearer than the point's own group."
+/>
+
+<UnderTheHood title="The silhouette in NumPy">
+
+```python run title="Average silhouette for each k"
+def silhouette(X, labels):
+    d = np.sqrt(((X[:, None, :] - X[None, :, :]) ** 2).sum(axis=2))   # all pairwise distances
+    s = np.zeros(len(X))
+    for i in range(len(X)):
+        own = labels == labels[i]
+        a = d[i, own].sum() / max(own.sum() - 1, 1)                     # skip the distance to itself
+        b = min(d[i, labels == j].mean() for j in set(labels) if j != labels[i])
+        s[i] = (b - a) / max(a, b)
+    return s.mean()
+
+for k in range(2, 9):
+    centres, labels = kmeans(X, k)
+    print(f"k = {k}: silhouette {silhouette(X, labels):.3f}")
+```
+
+For these points it peaks at k = 4 too, at 0.754. Computing it needs the distance between every pair of points, $O(n^2)$, so for big datasets people score a random sample.
+</UnderTheHood>
+
+---
+
+## When k-means *fails*
+
+Choosing k well doesn't help if k-means can't see the groups in the first place. Two common ways it fails:
+
+<KMeansFailures />
+
+**Shapes that aren't blobs.** k-means draws its borders as straight lines halfway between centres. Two interlocking crescents can't be split that way. It cuts each moon in half and matches the real groups only 71% of the time.
+
+Now switch to **Income and age**. The real groups are young and older customers. But k-means doesn't see the chart. It sees raw numbers, where incomes differ by thousands of pounds and ages by tens of years. So it splits by income alone: a 51% match, a coin flip. Press **Scale the features**: each feature is rescaled to an average of 0 and a spread of 1, and the match jumps to 100%. It's the same fix as the fruit sorter in chapter 1.
+
+<Callout kind="tip">
+Before clustering, scale features that are measured in different units. Before trusting a clustering, plot it.
+</Callout>
+
+<DeepDive title="Methods for other shapes">
+k-means assumes roughly round groups of similar size, because it only measures distance to a centre. **DBSCAN** (Ester et al., 1996) grows groups through dense regions, so it follows crescents and marks isolated points as noise, with no k to choose. **Gaussian mixture models** let each group be a stretched, tilted ellipse and give each point a probability of belonging to each group. **Spectral clustering** clusters a graph of who is near whom, which handles rings and crescents. Each makes different assumptions, so plot the result.
+</DeepDive>
+
+---
+
+## Your *judgement*
+
+The elbow and the silhouette are hints, not verdicts. Real data rarely has a clean elbow. The final test is whether the groups are useful:
+
+- Can you describe each group in a sentence?
+- Would you do something different for each one?
+- Do the groups stay roughly the same if you rerun with a different start, or drop a few points?
+
+Sometimes the job fixes k for you. A clothing brand that sells three t-shirt sizes can cluster body measurements with k = 3. A screen print uses one screen per colour, so a six-screen print needs exactly six colours. Choosing a few colours for an image is the project at the end of this chapter.
+
+<KeyIdea>
+Scores like the elbow and the silhouette *suggest* a k. Whether the groups mean anything is your call.
+</KeyIdea>
+
+---
+
+## The *recap*
+
+<Recap>
+
+- **Inertia** is the total squared distance from points to their centres. It always falls as k grows.
+- The **elbow** is where adding a group stops helping much.
+- The **silhouette** compares each point's own group with the nearest other one. Higher is better, and it can fall when k is too big.
+- k-means expects round groups and fairly scaled features. Curved shapes and mixed units break it.
+- Use the scores as hints, then check the groups make sense.
+
+</Recap>
+
+Next: a different kind of structure. Instead of grouping the points, find the few directions that describe them best.

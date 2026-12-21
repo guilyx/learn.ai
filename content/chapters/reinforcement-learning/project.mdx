@@ -1,0 +1,373 @@
+## Project: Escape the *maze*
+
+<Brief
+  goal="Build an agent that learns to escape a maze from rewards alone."
+  time="30 min"
+  skills={["NumPy", "Environments", "ε-greedy", "Q-learning", "Training loops"]}
+>
+
+An agent is dropped at the top-left corner of a maze. It can't see the map. It doesn't know where the exit is, or that some squares are traps. All it can do is move and feel the rewards. You'll write the maze's rules, then an agent that practises until it walks straight out.
+
+</Brief>
+
+The code cells in this project share memory, like a notebook. Run them in order. Your code is saved on this device, so you can leave and come back.
+
+```python setup
+import numpy as np
+import matplotlib.pyplot as plt
+
+MAZE = [
+    "S.#.......",
+    "..#.##.#T.",
+    ".##..#.#..",
+    "....#..#.#",
+    ".#T##.##..",
+    ".#...T.#.#",
+    "...#.....E",
+]
+grid = np.array([list(row) for row in MAZE])
+ROWS, COLS = grid.shape
+START = (0, 0)
+EXIT = (6, 9)
+MOVES = [(-1, 0), (0, 1), (1, 0), (0, -1)]   # up, right, down, left
+ARROWS = "↑→↓←"
+
+def draw_maze(path=None, Q=None, title=None):
+    fig, ax = plt.subplots(figsize=(6.4, 4.6))
+    for r in range(ROWS):
+        for c in range(COLS):
+            if grid[r, c] == "#":
+                ax.add_patch(plt.Rectangle((c - 0.5, r - 0.5), 1, 1, color="C4", alpha=0.55, lw=0))
+            elif grid[r, c] == "T":
+                ax.add_patch(plt.Rectangle((c - 0.5, r - 0.5), 1, 1, color="C1", alpha=0.2, lw=0))
+                ax.plot(c, r, "x", color="C1", markersize=14, mew=3)
+    ax.plot(START[1], START[0], "o", color="C0", markersize=13)
+    ax.plot(EXIT[1], EXIT[0], "*", color="C5", markersize=22)
+    if Q is not None:
+        for r in range(ROWS):
+            for c in range(COLS):
+                if grid[r, c] in ".S" and Q[r, c].any():
+                    dr, dc = MOVES[int(np.argmax(Q[r, c]))]
+                    ax.arrow(c - 0.2 * dc, r - 0.2 * dr, 0.3 * dc, 0.3 * dr, head_width=0.16, color="C2", alpha=0.55, length_includes_head=True)
+    if path is not None:
+        rows, cols = zip(*path)
+        ax.plot(cols, rows, "-", color="C2", lw=3.5)
+    ax.set_xlim(-0.5, COLS - 0.5)
+    ax.set_ylim(ROWS - 0.5, -0.5)
+    ax.set_aspect("equal")
+    ax.set_xticks(range(COLS))
+    ax.set_yticks(range(ROWS))
+    ax.grid(False)
+    if title:
+        ax.set_title(title)
+    plt.show()
+
+def _guide_Q():
+    # a Q-table that already knows the way out (worked out by breadth-first search), for testing
+    dist = {EXIT: 0}
+    frontier = [EXIT]
+    while frontier:
+        nxt = []
+        for r, c in frontier:
+            for dr, dc in MOVES:
+                p = (r + dr, c + dc)
+                if 0 <= p[0] < ROWS and 0 <= p[1] < COLS and grid[p] in ".S" and p not in dist:
+                    dist[p] = dist[(r, c)] + 1
+                    nxt.append(p)
+        frontier = nxt
+    Q = np.zeros((ROWS, COLS, 4))
+    for (r, c), d in dist.items():
+        for a, (dr, dc) in enumerate(MOVES):
+            if dist.get((r + dr, c + dc), 99) == d - 1:
+                Q[r, c, a] = 100
+                break
+    return Q
+```
+
+---
+
+<Milestone n={1} title="Meet the maze" />
+
+The maze is a list of strings, turned into a NumPy grid of characters:
+
+| Character | Meaning |
+| --- | --- |
+| `S` | the start, top left |
+| `.` | an open square |
+| `#` | a wall |
+| `T` | a trap: −10, and back to the start |
+| `E` | the exit: +10, and the episode ends |
+
+Every other move costs 1 point. A state is a square, written as a tuple `(row, column)`.
+
+```python run title="The maze"
+print("\n".join(MAZE))
+print()
+print("size:", ROWS, "rows by", COLS, "columns")
+print("start:", START, " exit:", EXIT)
+draw_maze(title="The blue dot starts. The star is the exit. ✗ marks a trap.")
+```
+
+The shortest safe route is 17 moves. The agent doesn't know that, or anything else in this picture. By the end of the project, it will.
+
+---
+
+<Milestone n={2} title="The rules of the maze" />
+
+First, the environment. Write `step(state, action)`: it takes a square and a move (0 to 3, an index into `MOVES`) and returns `(next_state, reward, done)`.
+
+- Off the edge of the grid, or into a wall: stay put, reward −1.
+- Onto a trap: go back to `START`, reward −10, not done.
+- Onto the exit: reward +10, done.
+- Anywhere else: move there, reward −1.
+
+```python exercise title="step(state, action)" hint="r, c = state; dr, dc = MOVES[action]; nr, nc = r + dr, c + dc. Check the edges with 0 <= nr < ROWS and 0 <= nc < COLS, then look at grid[nr, nc]. Return tuples like ((nr, nc), -1, False)."
+def step(state, action):
+    # return (next_state, reward, done)
+    ...
+```
+
+```python tests
+assert step((0, 0), 1) == ((0, 1), -1, False), f"moving right from the start should reach (0, 1) for −1. Got {step((0, 0), 1)}"
+assert step((0, 0), 0) == ((0, 0), -1, False), "moving up from the top row should bump the edge: stay at (0, 0), reward −1"
+assert step((0, 0), 3) == ((0, 0), -1, False), "moving left from the left column should bump the edge too"
+assert step((0, 1), 1) == ((0, 1), -1, False), "(0, 2) is a wall: moving right from (0, 1) should stay put"
+assert step((3, 2), 2) == (START, -10, False), f"(4, 2) is a trap: moving down from (3, 2) should send you to START with −10. Got {step((3, 2), 2)}"
+assert step((6, 8), 1) == ((6, 9), 10, True), f"moving right from (6, 8) reaches the exit: ((6, 9), 10, True). Got {step((6, 8), 1)}"
+assert isinstance(step((0, 0), 2)[0], tuple), "the state should be a tuple (row, column), so it can index the Q-table"
+```
+
+```python solution
+def step(state, action):
+    r, c = state
+    dr, dc = MOVES[action]
+    nr, nc = r + dr, c + dc
+    if not (0 <= nr < ROWS and 0 <= nc < COLS) or grid[nr, nc] == "#":
+        return state, -1, False
+    if grid[nr, nc] == "T":
+        return START, -10, False
+    if grid[nr, nc] == "E":
+        return (nr, nc), 10, True
+    return (nr, nc), -1, False
+```
+
+---
+
+<Milestone n={3} title="Explore or exploit" />
+
+The agent's Q-table is an array of shape `(ROWS, COLS, 4)`: four guesses for every square. Write the ε-greedy choice you met with the slot machines: with chance `epsilon`, a random move; otherwise the move with the biggest guess.
+
+```python exercise title="choose_action(Q, state, epsilon, rng)" hint="If rng.random() < epsilon, return int(rng.integers(4)). Otherwise return int(np.argmax(Q[state]))."
+def choose_action(Q, state, epsilon, rng):
+    # return a move: 0, 1, 2 or 3
+    ...
+```
+
+```python tests
+_Q = np.zeros((ROWS, COLS, 4))
+_Q[0, 0] = [0, 5, 1, 2]
+_rng = np.random.default_rng(1)
+assert all(choose_action(_Q, (0, 0), 0.0, _rng) == 1 for _ in range(50)), "with epsilon = 0 it should always pick the biggest guess (move 1 here)"
+_counts = np.bincount([choose_action(_Q, (0, 0), 1.0, _rng) for _ in range(4000)], minlength=4)
+assert all(850 < _c < 1150 for _c in _counts), f"with epsilon = 1 each move should come up about 1,000 times in 4,000. Got {_counts.tolist()}"
+_share = np.mean([choose_action(_Q, (0, 0), 0.2, _rng) == 1 for _ in range(5000)])
+assert 0.82 < _share < 0.88, f"with epsilon = 0.2 the best move should come up about 85% of the time (80% greedy + 5% by chance). Got {_share:.0%}"
+```
+
+```python solution
+def choose_action(Q, state, epsilon, rng):
+    if rng.random() < epsilon:
+        return int(rng.integers(4))
+    return int(np.argmax(Q[state]))
+```
+
+---
+
+<Milestone n={4} title="Learn from one move" />
+
+Now the Q-learning update, from lesson 4. Try it without looking back. Move the guess for `(state, action)` towards the target: the reward, plus `gamma` times the best guess at `next_state`, unless the episode is over.
+
+$$
+Q(s, a) \leftarrow Q(s, a) + \alpha\,\big[\, r + \gamma \max_{a'} Q(s', a') - Q(s, a) \,\big]
+$$
+
+```python exercise title="q_update(Q, state, action, reward, next_state, done, alpha, gamma)" hint="target = reward if done else reward + gamma * np.max(Q[next_state]). Then Q[state][action] += alpha * (target - Q[state][action])."
+def q_update(Q, state, action, reward, next_state, done, alpha, gamma):
+    # change Q[state][action] in place
+    ...
+```
+
+```python tests
+_Q = np.zeros((ROWS, COLS, 4))
+q_update(_Q, (0, 0), 1, -1, (0, 1), False, 0.5, 0.9)
+assert abs(_Q[0, 0, 1] + 0.5) < 1e-12, f"from all zeros, a −1 move with alpha = 0.5 should give −0.5. Got {_Q[0, 0, 1]}"
+assert np.count_nonzero(_Q) == 1, "only Q[state][action] should change"
+_Q[0, 1] = [1, 4, 2, 0]
+q_update(_Q, (0, 0), 1, -1, (0, 1), False, 0.5, 0.9)
+assert abs(_Q[0, 0, 1] - 1.05) < 1e-9, f"target = −1 + 0.9 × 4 = 2.6, so the guess should go from −0.5 to −0.5 + 0.5 × 3.1 = 1.05. Got {_Q[0, 0, 1]:.3f}"
+_Q[6, 9] = [50, 50, 50, 50]
+q_update(_Q, (6, 8), 1, 10, (6, 9), True, 0.5, 0.9)
+assert abs(_Q[6, 8, 1] - 5.0) < 1e-9, f"at the exit the target is only the reward, 10, so the guess should be 0.5 × 10 = 5.0. Got {_Q[6, 8, 1]:.3f}"
+```
+
+```python solution
+def q_update(Q, state, action, reward, next_state, done, alpha, gamma):
+    if done:
+        target = reward
+    else:
+        target = reward + gamma * np.max(Q[next_state])
+    Q[state][action] += alpha * (target - Q[state][action])
+```
+
+---
+
+<Milestone n={5} title="One practice run" />
+
+An episode: start at `START`, then repeat choose, step, update, until the agent reaches the exit. Return the number of moves it took. If it hasn't escaped after `max_steps` moves, stop and return `max_steps`.
+
+```python exercise title="run_episode(Q, epsilon, alpha, gamma, rng, max_steps=2000)" hint="state = START. for t in range(1, max_steps + 1): choose an action, step, q_update, state = next_state, and if done: return t. After the loop, return max_steps."
+def run_episode(Q, epsilon, alpha, gamma, rng, max_steps=2000):
+    # one episode of Q-learning from START. Return the number of moves.
+    ...
+```
+
+```python tests
+_Q = np.zeros((ROWS, COLS, 4))
+_n = run_episode(_Q, 0.1, 0.5, 0.9, np.random.default_rng(0))
+assert 17 <= _n <= 2000, f"an episode should take between 17 moves (the shortest route) and max_steps. Got {_n}"
+assert np.any(_Q != 0), "the Q-table should have been updated during the episode"
+assert run_episode(_guide_Q(), 0.0, 0.5, 0.9, np.random.default_rng(0)) == 17, "with a Q-table that knows the way and epsilon = 0, the episode should take exactly 17 moves"
+assert run_episode(np.zeros((ROWS, COLS, 4)), 0.0, 0.5, 0.9, np.random.default_rng(0), max_steps=5) == 5, "nobody escapes in 5 moves, so it should stop and return max_steps"
+```
+
+```python solution
+def run_episode(Q, epsilon, alpha, gamma, rng, max_steps=2000):
+    state = START
+    for t in range(1, max_steps + 1):
+        action = choose_action(Q, state, epsilon, rng)
+        next_state, reward, done = step(state, action)
+        q_update(Q, state, action, reward, next_state, done, alpha, gamma)
+        state = next_state
+        if done:
+            return t
+    return max_steps
+```
+
+---
+
+<Milestone n={6} title="Practise" />
+
+Training is many episodes, all updating the same Q-table. Start from a table of zeros and a random number generator made from `seed`, run `episodes` episodes, and keep a list of how many moves each one took.
+
+```python exercise title="train(episodes, epsilon=0.1, alpha=0.5, gamma=0.9, seed=0)" hint="Q = np.zeros((ROWS, COLS, 4)); rng = np.random.default_rng(seed); then steps = [run_episode(Q, epsilon, alpha, gamma, rng) for _ in range(episodes)]. Return Q, steps."
+def train(episodes, epsilon=0.1, alpha=0.5, gamma=0.9, seed=0):
+    # return (Q, steps), where steps[i] is the number of moves in episode i
+    ...
+```
+
+```python tests
+_Q, _steps = train(200)
+assert _Q.shape == (ROWS, COLS, 4), f"Q should have shape {(ROWS, COLS, 4)}. Got {_Q.shape}"
+assert len(_steps) == 200, f"there should be one entry per episode: 200. Got {len(_steps)}"
+assert _steps[0] > 100, f"the first episode starts from zero knowledge and should wander for a long time. Got {_steps[0]} moves"
+assert np.mean(_steps[-20:]) < 30, f"by the end, episodes should take close to 17 moves. The last 20 averaged {np.mean(_steps[-20:]):.1f}"
+assert train(5)[1] == train(5)[1], "the same seed should give the same results: make the rng from seed inside train"
+```
+
+```python solution
+def train(episodes, epsilon=0.1, alpha=0.5, gamma=0.9, seed=0):
+    Q = np.zeros((ROWS, COLS, 4))
+    rng = np.random.default_rng(seed)
+    steps = []
+    for _ in range(episodes):
+        steps.append(run_episode(Q, epsilon, alpha, gamma, rng))
+    return Q, steps
+```
+
+Now train for 200 episodes and watch the number of moves fall.
+
+```python run title="200 practice runs"
+Q, steps = train(200)
+print("first run:", steps[0], "moves")
+print("last ten runs:", steps[-10:])
+
+plt.plot(range(1, 201), steps, color="C2")
+plt.axhline(17, color="0.5", linestyle="--", label="shortest route: 17")
+plt.yscale("log")
+plt.xlabel("practice run")
+plt.ylabel("moves to escape")
+plt.legend()
+plt.show()
+```
+
+The first run took 800 moves: the agent knew nothing, bumped into walls and fell into traps. By run 20 it usually needs well under 100. By the end, most runs take 17 to 25 moves. The extra moves come from ε: one move in ten is still random.
+
+---
+
+<Milestone n={7} title="Walk out" />
+
+Training is over. Now switch off exploring and follow the best guess from every square. Write `greedy_path(Q)`: start at `START`, always take the move with the biggest guess, and record every square you visit. Stop at the exit, or after `max_steps` moves if you never get there.
+
+```python exercise title="greedy_path(Q, max_steps=50)" hint="state = START; path = [state]. Loop max_steps times: state, reward, done = step(state, int(np.argmax(Q[state]))); path.append(state); if done: break. Return path."
+def greedy_path(Q, max_steps=50):
+    # return the list of squares visited, starting with START
+    ...
+```
+
+```python tests
+_Q, _ = train(200)
+_p = greedy_path(_Q)
+assert _p[0] == START, "the path should start at START"
+assert _p[-1] == EXIT, f"after 200 runs of training, the greedy path should reach the exit. It ended at {_p[-1]}"
+assert len(_p) - 1 == 17, f"the greedy path should be the shortest route, 17 moves. Got {len(_p) - 1}"
+_stuck = greedy_path(np.zeros((ROWS, COLS, 4)), max_steps=10)
+assert len(_stuck) == 11 and all(_s == START for _s in _stuck), "with an all-zero table the agent keeps bumping upwards: 10 moves, all at START, so 11 entries"
+```
+
+```python solution
+def greedy_path(Q, max_steps=50):
+    state = START
+    path = [state]
+    for _ in range(max_steps):
+        state, reward, done = step(state, int(np.argmax(Q[state])))
+        path.append(state)
+        if done:
+            break
+    return path
+```
+
+```python run title="The way out"
+path = greedy_path(Q)
+print(f"escaped in {len(path) - 1} moves")
+print(" ".join(ARROWS[MOVES.index((b[0] - a[0], b[1] - a[1]))] for a, b in zip(path, path[1:])))
+draw_maze(path, Q, title=f"After 200 practice runs: out in {len(path) - 1} moves")
+```
+
+17 moves: the shortest safe route. It threads between two traps without touching either, and nobody told it where they were. The faint arrows show the best move the agent learned for every square it visited.
+
+---
+
+## You built an agent that *learns*
+
+From a blank file, you wrote a world and an agent that learned to escape it from rewards alone. Its first run took 800 moves. After 200 practice runs it walks out in 17, the shortest route.
+
+<Recap>
+
+- `step` is the environment: the rules, as a function from (state, action) to (next state, reward, done).
+- `choose_action` balances exploring and exploiting with ε-greedy.
+- `q_update` nudges one guess towards reward + γ × the best guess at the next square.
+- `run_episode` and `train` repeat that thousands of times, and the table fills in.
+- `greedy_path` reads the learned policy back out: follow the biggest guess.
+
+</Recap>
+
+<Stretch>
+
+- **No exploring at all.** Train with `epsilon=0`. Surprisingly, it still escapes. Every guess starts at 0 and every move costs 1, so moves it has tried look worse than moves it hasn't, and it keeps trying new ones. Starting guesses that are too high act as built-in curiosity.
+- **Other settings.** Compare the steps curve for γ = 0.5 and 0.99, or ε = 0.3. Does the final path change? Why not, when every move costs the same?
+- **A windy maze.** After every move in columns 5 to 7, a wind pushes the agent one square up, unless a wall is in the way. Change `step` and retrain. Sutton and Barto's "windy gridworld" is the classic version.
+- **A slippery floor.** Make each move go in a random direction 10% of the time. Does the learned route keep further away from the traps?
+
+</Stretch>
+
+Next chapter: what to do when the world is far too big for a table, like a pole balancing on a moving cart.

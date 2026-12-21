@@ -176,7 +176,7 @@ Nothing in the recipe depends on there being two knobs. A model with a million p
 
 Two practical tricks make that possible for big models:
 
-- **Backpropagation** computes all the slopes in one backward sweep through the model, instead of nudging each knob separately. That's chapter 6.
+- **Backpropagation** computes all the slopes in one backward sweep through the model, instead of nudging each knob separately. That's chapter 8.
 - **Stochastic gradient descent** estimates the gradient from a small random batch of examples at each step, instead of the whole dataset. Each step is noisier but far cheaper.
 
 <KeyIdea>

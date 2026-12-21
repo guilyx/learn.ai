@@ -1,0 +1,249 @@
+## Keep it *upright*
+
+In chapter 12 your agent learned to escape a maze. The maze had a few dozen squares, so a table with one row per square was enough. Most real problems aren't like that.
+
+Meet the **cart-pole**, a standard test for reinforcement learning since 1983. A pole is hinged on top of a cart. Fifty times a second the agent pushes the cart left or right. It earns +1 for every step the pole stays up. The episode ends when the pole leans past 12°, the cart runs off the track, or 500 steps (10 seconds) have passed.
+
+Try it yourself. Start at ¼ speed, then try real time.
+
+<PoleGame />
+
+At real time it's hard. Left alone, a pole that starts almost upright falls past 12° in under a second, and random pushing lasts about 22 steps.
+
+---
+
+## Four numbers, *endless* states
+
+In the game, the readouts above the cart showed everything the agent needs to know. It's four numbers, the **state**:
+
+- the cart's **position** on the track,
+- the cart's **speed**,
+- the pole's **angle**,
+- how fast the angle is changing, its **spin**.
+
+Each of these is **continuous**: it can take any value, not only a few. An angle of 2.31° and one of 2.32° are different states. Run a random episode and look at the numbers:
+
+```python setup
+import numpy as np
+
+GRAVITY, CART_MASS, POLE_MASS, HALF_LENGTH, FORCE, DT = 9.8, 1.0, 0.1, 0.5, 10.0, 0.02
+ANGLE_LIMIT, X_LIMIT = 12 * np.pi / 180, 2.4
+
+def step(state, action):
+    x, x_dot, angle, angle_dot = state.T
+    force = FORCE * (2 * action - 1)
+    total = CART_MASS + POLE_MASS
+    h = (force + POLE_MASS * HALF_LENGTH * angle_dot**2 * np.sin(angle)) / total
+    angle_acc = (GRAVITY * np.sin(angle) - h * np.cos(angle)) / (HALF_LENGTH * (4 / 3 - POLE_MASS * np.cos(angle) ** 2 / total))
+    x_acc = h - POLE_MASS * HALF_LENGTH * angle_acc * np.cos(angle) / total
+    return np.stack([x + DT * x_dot, x_dot + DT * x_acc, angle + DT * angle_dot, angle_dot + DT * angle_acc], axis=-1)
+
+def fallen(state):
+    x, _, angle, _ = state.T
+    return (np.abs(x) > X_LIMIT) | (np.abs(angle) > ANGLE_LIMIT)
+
+# the range each number is chopped over: position ±2.4 m, speed ±3 m/s, angle ±12°, spin ±120°/s (in radians)
+LOW = np.array([-2.4, -3.0, -ANGLE_LIMIT, -np.radians(120)])
+HIGH = -LOW
+```
+
+```python run title="One episode of random pushing"
+rng = np.random.default_rng(4)
+state = rng.uniform(-0.05, 0.05, 4)     # a random start close to upright
+t = 0
+while not fallen(state):
+    state = step(state, rng.integers(2))  # 0 = push left, 1 = push right
+    t += 1
+    if t % 4 == 0:
+        print(f"step {t:>2}: position {state[0]:+.3f} m   speed {state[1]:+.3f} m/s   angle {np.degrees(state[2]):+6.2f}°   spin {np.degrees(state[3]):+5.1f}°/s")
+print(f"fell after {t} steps")
+```
+
+In chapter 12, Q-learning kept a **Q-table**: one row per state, one column per action. With continuous numbers there are infinitely many states. You can't give each one a row.
+
+---
+
+## Chop it into *boxes*
+
+The first fix to try: chop each number's range into a few boxes, and give each combination of boxes a row. Close states share a box, so they share a row.
+
+<Predict
+  question="Chop each of the four numbers into 10 boxes. How many rows does the table need?"
+  min={0}
+  max={50000}
+  step={100}
+  answer={10000}
+  tolerance={500}
+  explain="10 × 10 × 10 × 10 = 10⁴ = 10,000 rows, each with one Q-value per action. Every extra number multiplies the table by 10 again."
+/>
+
+The picture shows two of the four numbers, angle and spin, chopped into boxes. The dots are states that random play actually passed through. Slide the number of boxes up and down, and watch the two numbers at the top.
+
+<StateGrid allowNetwork={false} />
+
+Three problems appear:
+
+- **The table explodes.** Rows grow as boxes⁴. With 30 boxes per number it's 810,000 rows. An Atari screen has thousands of pixels; a table for it would have more rows than there are atoms in the observable universe.
+- **Most rows stay empty.** Each row is learned on its own, from visits to that box only. The table knows nothing about a box it hasn't seen, even if its neighbour has been visited a hundred times.
+- **Boxes blur.** Make them bigger to fill them, and states that need different actions end up sharing a row.
+
+---
+
+## Count the *empty* rows
+
+Measure it properly, with all four numbers. First, the function that finds a state's box:
+
+```python exercise title="to_cell(state, bins)" hint="frac = (state - LOW) / (HIGH - LOW) gives each number's position in its range, from 0 to 1. Multiply by bins, round down with np.floor, then np.clip to 0..bins - 1. Return tuple(int(i) for i in idx)."
+def to_cell(state, bins):
+    # for each of the 4 numbers: how far along its range is it (0 to 1)?
+    # turn that into a box number from 0 to bins - 1 (values outside the range go in the end boxes)
+    # return the 4 box numbers as a tuple of ints, e.g. (5, 4, 6, 5)
+    ...
+```
+
+```python tests
+assert to_cell(np.zeros(4), 10) == (5, 5, 5, 5), f"the middle of every range should be box 5 of 10, got {to_cell(np.zeros(4), 10)}"
+assert to_cell(LOW, 10) == (0, 0, 0, 0), "the bottom of each range should be box 0"
+assert to_cell(HIGH, 10) == (9, 9, 9, 9), "the top of each range should be the last box, 9, not 10. Clip it."
+assert to_cell(np.array([-9.0, 9.0, 0.0, 0.0]), 10)[:2] == (0, 9), "values outside the range should go in the end boxes"
+assert to_cell(np.array([0.0, 0.0, 0.010, 0.0]), 10) == to_cell(np.array([0.0, 0.0, 0.012, 0.0]), 10), "two nearly identical states should share a box"
+assert all(isinstance(i, int) for i in to_cell(np.zeros(4), 4)), "return plain ints in a tuple, so the result can be a dictionary key"
+```
+
+```python solution
+def to_cell(state, bins):
+    frac = (state - LOW) / (HIGH - LOW)
+    idx = np.clip(np.floor(frac * bins).astype(int), 0, bins - 1)
+    return tuple(int(i) for i in idx)
+```
+
+Now count how many of the 10,000 rows a lot of random play ever touches:
+
+```python run title="How much of the table gets filled?"
+rng = np.random.default_rng(0)
+seen = set()
+steps = 0
+for episode in range(500):
+    state = rng.uniform(-0.05, 0.05, 4)
+    while not fallen(state):
+        seen.add(to_cell(state, 10))
+        state = step(state, rng.integers(2))
+        steps += 1
+print(f"{steps:,} steps of random play visited {len(seen)} of the 10,000 rows")
+```
+
+Nearly 12,000 steps of experience, and only 379 of the 10,000 rows, under 4%, have anything in them. A good policy would wander into states random play never reaches, and the table would know nothing there.
+
+---
+
+## Let a network *generalise*
+
+Here's the idea behind deep reinforcement learning. Instead of a row per state, learn a **function** of the state: a neural network that takes the four numbers in and gives an answer out. Below is the same slice of states, answered by a network. Flip between **Table** and **Network** to compare.
+
+<StateGrid initialMode="network" />
+
+This network is a single neuron with four weights, the one you'll train in the project. It gives a probability of pushing right for *every* state, including ones it has never visited. Nearby states get similar answers, so experience in one state teaches it about the states around it. That's **generalisation**, the same idea as in chapter 1, now applied to states.
+
+Replacing a table with a learned function is called **function approximation**. The network can output either of two things:
+
+- **Q-values**, one per action, like a row of the Q-table. Pick the biggest. This is a **Q-network**.
+- **Action probabilities**, like the picture above. Sample from them. This is a **policy network**, and it's the subject of the next lesson.
+
+<KeyIdea>
+A table learns each state on its own. A network learns *one function* for all states, so what it learns in one place carries over to its neighbours.
+</KeyIdea>
+
+<Analogy title="Learning to drive">
+A driving instructor doesn't teach you what to do at every possible speed on every possible road. You learn a few situations, and your brain fills in the rest: a bit faster than you've practised, or a slightly tighter bend, gets a slightly different response, not a blank.
+</Analogy>
+
+<Quiz
+  question="An agent with a Q-table has visited the state 'angle 3°, spin 20°/s' many times, but never 'angle 3.1°, spin 21°/s', which falls in a different box. What does the table know about the second state?"
+  options={[
+    "Nearly the same as the first, because the states are close",
+    "Nothing: that row has never been updated",
+    "The average of all the rows",
+    "It depends on the learning rate",
+  ]}
+  answer={1}
+  feedback={[
+    "That's what a network would do. A table has no idea the two rows are close: row numbers are only labels.",
+    null,
+    "A table doesn't average anything. Each row only changes when that exact box is visited.",
+    "The learning rate controls how fast a row changes when it's visited. This one never has been.",
+  ]}
+  explain="Each row of a table is learned on its own. A network instead shares weights between all states, so nearby states get nearby answers for free."
+/>
+
+---
+
+## Q-learning with a *network*
+
+In 2015, DeepMind's **DQN** (deep Q-network) learned to play 49 Atari games from the screen's pixels and the score. It's Q-learning from chapter 12, with the table swapped for a network.
+
+Recall the Q-learning target: the reward you got, plus the discounted value of the best action in the next state.
+
+$$
+\text{target} = r + \gamma \max_{a'} Q(s', a')
+$$
+
+With a table, you nudged one entry towards the target. With a network, you treat the target as a label and the network's $Q(s, a)$ as a prediction, and take a gradient step on the squared error (chapters 2 and 3). Backpropagation (chapter 8) works out how every weight should change.
+
+<UnderTheHood title="A Q-network, and its target, in a few lines">
+The smallest Q-network is linear: a 4 × 2 weight matrix turns the state into two Q-values, one for each push. These weights are made up, to show the shapes.
+
+```python run title="Q-values and a Q-learning target"
+W = np.array([[ 0.1, -0.1],     # position
+              [ 0.2, -0.2],     # speed
+              [-3.0,  3.0],     # angle
+              [-1.0,  1.0]])    # spin
+state = np.array([0.0, 0.1, 0.05, 0.2])
+q = state @ W
+action = q.argmax()
+print("Q(left), Q(right) =", np.round(q, 3), "→ push", ["left", "right"][action])
+
+reward, gamma = 1.0, 0.99
+next_state = step(state, action)
+target = reward + gamma * (next_state @ W).max()
+error = q[action] - target
+print(f"target {target:.3f}, prediction {q[action]:.3f}, error {error:+.3f}")
+
+# one gradient step on the squared error, for the column of the action taken
+W[:, action] -= 0.1 * 2 * error * state
+print("new Q-values:", np.round(state @ W, 3))
+```
+
+DQN used a convolutional network (chapter 10) instead of a matrix, but the loop is the same: predict, build a target, step downhill.
+</UnderTheHood>
+
+Done naively, this is unstable. Two things go wrong. Consecutive steps of a game are almost identical, so the network keeps learning from a narrow, repetitive stream of examples and forgets the rest. And the target is computed with the same network that's being trained, so every update moves the target too: the network chases its own tail. DQN added two fixes for these.
+
+<UnderTheHood title="DQN's two fixes: a replay buffer and a target network">
+- **Experience replay.** Every step, store the transition $(s, a, r, s')$ in a big buffer (DQN kept the last million). To train, take a random mini-batch from the buffer. Random samples break up the runs of near-identical steps, and each experience gets reused many times.
+- **A target network.** Keep a frozen copy of the network and use it only to compute targets: $r + \gamma \max_{a'} Q_\text{frozen}(s', a')$. Copy the real weights into it every 10,000 updates. The target now holds still long enough for the network to move towards it.
+
+Together they turned Q-learning with a deep network from something that often fell apart into something that trained reliably across 49 different games, with the same network shape and settings for all of them.
+</UnderTheHood>
+
+<DeepDive title="Why it's unstable: the deadly triad">
+Sutton and Barto (2018) name three ingredients that together can make value learning diverge: **function approximation** (a network instead of a table), **bootstrapping** (targets built from the model's own estimates, like $\max_{a'} Q(s', a')$) and **off-policy learning** (learning from data generated by a different policy, such as old transitions in a replay buffer). Any two are usually fine. All three can send the values off to infinity, even on tiny problems with linear features (Baird's counterexample, 1995).
+
+DQN has all three. Its fixes don't remove the risk; they make it rare in practice. Later work kept improving it: Double DQN (van Hasselt et al., 2016) reduces the habit of overestimating Q-values that comes from taking a max over noisy estimates, and prioritised replay (Schaul et al., 2016) replays surprising transitions more often.
+
+DQN itself is Mnih et al., 2015, "Human-level control through deep reinforcement learning", *Nature* 518. It also clipped rewards to −1, 0 or +1 so one setting of the learning rate worked across games with very different scores.
+</DeepDive>
+
+---
+
+## The *recap*
+
+<Recap>
+
+- Real states are often **continuous**: the cart-pole has four numbers, an Atari game thousands of pixels.
+- A table needs a row per state. Chopping into boxes makes rows explode, leaves most of them empty, and blurs states together.
+- **Function approximation** replaces the table with a network. Similar states get similar answers, so learning **generalises**.
+- A **Q-network** outputs one value per action and trains towards the Q-learning target. DQN made it stable with a **replay buffer** and a **target network**.
+
+</Recap>
+
+Next: skip the values altogether, and learn the policy directly.

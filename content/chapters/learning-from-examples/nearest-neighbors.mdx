@@ -88,7 +88,7 @@ You're new in town and want a good restaurant. Asking one random neighbour is ri
 </Analogy>
 
 <DeepDive title="What k-NN costs, and what it assumes">
-k-NN has no training cost, but prediction needs the distance to every stored example: $O(n \cdot d)$ for $n$ examples and $d$ features, per query. Real systems use spatial indexes (k-d trees, ball trees) or approximate nearest-neighbour search (HNSW, used by vector databases in chapter 10) to make this fast.
+k-NN has no training cost, but prediction needs the distance to every stored example: $O(n \cdot d)$ for $n$ examples and $d$ features, per query. Real systems use spatial indexes (k-d trees, ball trees) or approximate nearest-neighbour search (HNSW, used by vector databases in chapter 16) to make this fast.
 
 Its built-in assumption is **smoothness**: nearby points should share labels. It's a non-parametric method, meaning the number of things it remembers grows with the data instead of being a fixed set of parameters. As the amount of data grows without limit, 1-NN's error rate is provably at most twice the best achievable error rate (Cover and Hart, 1967).
 </DeepDive>

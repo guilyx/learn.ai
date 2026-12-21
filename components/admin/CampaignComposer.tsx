@@ -828,7 +828,7 @@ const SHEET: [string, string][] = [
   ["{{first_name}} {{name}}", "their name, or “there”"],
   ["{{email}} {{site}}", "their address, the site URL"],
   ["{{next_lesson}} {{next_lesson_url}}", "their next lesson and its link"],
-  ["{{progress}}", "e.g. “12 of 44”"],
+  ["{{progress}}", "e.g. “12 of 73”"],
   ["blank line", "new paragraph"],
 ];
 

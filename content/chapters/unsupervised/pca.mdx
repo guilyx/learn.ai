@@ -1,0 +1,221 @@
+## Too many *columns*
+
+Describe a song with six numbers: tempo, energy, danceability, acousticness, loudness and mood. Every song is now a point in six dimensions. You can plot two features at a time, but there are 15 different pairs and none of them shows everything.
+
+What you'd like is one 2D map that uses all six numbers at once and keeps as much of the picture as possible. Doing that is called **dimensionality reduction**, and the classic method is **principal component analysis**, or **PCA**.
+
+Start with the smallest case: squash two numbers into one.
+
+```python setup
+import numpy as np
+import matplotlib.pyplot as plt
+
+def make_scores(n=40, seed=2):
+    # maths and physics marks for 40 made-up students
+    rng = np.random.default_rng(seed)
+    maths = rng.normal(60, 15, n)
+    physics = 55 + 0.55 * (maths - 60) + rng.normal(0, 7, n)
+    return np.clip(np.round(np.stack([maths, physics], axis=1)), 0, 100)
+
+FEATURES = ["tempo", "energy", "danceability", "acousticness", "loudness", "mood"]
+GENRES = ["ballad", "dance", "rock", "hip-hop"]
+
+def make_songs(per_genre=20, seed=6):
+    # 80 made-up songs, 20 per genre, six features each
+    rng = np.random.default_rng(seed)
+    means = np.array([
+        [72, 0.28, 0.38, 0.78, -11.0, 0.30],   # ballad
+        [124, 0.85, 0.80, 0.08, -5.0, 0.68],   # dance
+        [140, 0.80, 0.45, 0.12, -6.0, 0.45],   # rock
+        [92, 0.62, 0.82, 0.18, -7.0, 0.52],    # hip-hop
+    ])
+    sds = np.array([10, 0.08, 0.08, 0.1, 1.5, 0.12])
+    X = np.concatenate([m + rng.normal(0, 1, size=(per_genre, 6)) * sds for m in means])
+    X[:, 1:4] = np.clip(X[:, 1:4], 0, 1)
+    X[:, 5] = np.clip(X[:, 5], 0, 1)
+    X[:, 0] = np.round(X[:, 0])
+    X[:, 1:4] = np.round(X[:, 1:4], 2)
+    X[:, 4] = np.round(X[:, 4], 1)
+    X[:, 5] = np.round(X[:, 5], 2)
+    return X, np.repeat(np.arange(4), per_genre)
+
+scores = make_scores()
+songs, genre = make_songs()
+```
+
+---
+
+## Spread is *information*
+
+Here are maths and physics marks for 40 students. Suppose every student had scored exactly 55 in physics. That column would tell you nothing about anyone: you could delete it and lose nothing.
+
+What makes a feature informative is how much its values differ. Measure that with the **variance**: the average squared distance from the mean.
+
+$$
+\text{variance} = \frac{1}{n} \sum_{i=1}^{n} (x_i - \bar{x})^2
+$$
+
+In words: find the average, measure how far each value is from it, square those distances, and average them. This lesson calls it **spread**.
+
+```python run title="How spread out are the marks?"
+maths, physics = scores[:, 0], scores[:, 1]
+print(f"maths:   mean {maths.mean():.1f}, spread {np.var(maths):.1f}")
+print(f"physics: mean {physics.mean():.1f}, spread {np.var(physics):.1f}")
+print(f"total spread: {np.var(maths) + np.var(physics):.1f}")
+```
+
+The marks have a total spread of about 327: 200 from maths and 126 from physics. To squash two numbers into one, you want to keep as much of that 327 as you can.
+
+---
+
+## Shadows on a *line*
+
+Draw a line through the middle of the cloud. Drop every student onto it at a right angle, like a shadow. Each shadow is one number: how far along the line it lands. That's a **projection**.
+
+<ProjectionLine />
+
+The line starts flat, so each shadow is a maths mark and the shadows keep 61% of the spread. Drag a handle to turn the line and watch the shadows in the strip underneath spread out and bunch up.
+
+<Predict
+  question="Turn the line to find the most spread you can keep with one number. What share of the total spread is it?"
+  min={50}
+  max={100}
+  step={1}
+  unit="%"
+  answer={88}
+  tolerance={2}
+  explain="88%, with the line tilted at about 36°. Flat (maths only) keeps 61%. Upright (physics only) keeps 39%. Tilted, the line follows the way the cloud is stretched, and the shadows spread out the most."
+/>
+
+<UnderTheHood title="Projecting is a dot product">
+Write the line's direction as a unit vector $d = (\cos\theta, \sin\theta)$. Subtract the mean from every point first, so the line passes through the middle. Then the shadow of point $x$ is the single number $t = x \cdot d = x_1 \cos\theta + x_2 \sin\theta$.
+
+For all points at once, with the centred data in a matrix $X_c$ (one row per student): `t = Xc @ d`. The spread kept is `np.var(t)`.
+</UnderTheHood>
+
+---
+
+## The direction of most *spread*
+
+The best line is called the **first principal component**, PC1. For the marks it tilts at about 36° and keeps 88% of the spread. You could read it as "overall mark": students who do well in maths tend to do well in physics, so one number captures most of the difference between students.
+
+Press **Show the perpendicular direction**. That's the **second principal component**, PC2, at right angles to the first. It keeps the other 12%: whether a student did better in maths or in physics than their overall level suggests.
+
+Together, PC1 and PC2 keep 100%. Using both is only a rotation: you've described every student with two new numbers instead of the two old ones. The squashing comes from dropping the later components, the ones with the least spread.
+
+With more features the recipe is the same. PC1 is the direction of most spread. PC2 is the direction of most remaining spread, at right angles to PC1. PC3 is at right angles to both, and so on, one component per feature.
+
+<KeyIdea>
+PCA rotates the data so the first few directions hold *most of the spread*, then drops the rest.
+</KeyIdea>
+
+<UnderTheHood title="Where the components come from">
+Centre the data, then build the **covariance matrix**: $\Sigma = \frac{1}{n} X_c^\top X_c$. Its diagonal holds each feature's spread, and the other entries say how pairs of features move together.
+
+The spread along a unit direction $d$ is $d^\top \Sigma\, d$. The direction that maximises it is the **eigenvector** of $\Sigma$ with the largest **eigenvalue**, and that eigenvalue is the spread it keeps. The other eigenvectors, in order of eigenvalue, are PC2, PC3, …. Because $\Sigma$ is symmetric, they're all at right angles to each other. `np.linalg.eigh` computes them for a symmetric matrix and returns the eigenvalues smallest first.
+</UnderTheHood>
+
+---
+
+## Your turn: *PCA* in NumPy
+
+Write `pca(X, n)`. It returns two things: `Z`, the data described by its first `n` components (one row per example, one column per component), and `components`, one row per component direction.
+
+1. Centre the data: subtract each column's mean.
+2. Covariance matrix: `Xc.T @ Xc / len(X)`.
+3. `values, vectors = np.linalg.eigh(cov)`. Each **column** of `vectors` is a direction. They come smallest eigenvalue first.
+4. Take the `n` columns with the largest eigenvalues, biggest first, as rows of `components`.
+5. Project: `Z = Xc @ components.T`.
+
+```python exercise title="pca(X, n)" hint="order = np.argsort(values)[::-1] lists the eigenvalues biggest first. components = vectors[:, order[:n]].T. Then return Xc @ components.T, components."
+def pca(X, n):
+    # return (Z, components)
+    ...
+```
+
+```python tests
+_Z, _comps = pca(scores, 2)
+assert _Z.shape == (40, 2), f"Z should have one row per student and one column per component, got {_Z.shape}"
+assert _comps.shape == (2, 2), f"components should have one row per component, got {_comps.shape}"
+assert np.allclose(np.linalg.norm(_comps, axis=1), 1), "each component should be a direction of length 1"
+assert abs(_comps[0] @ _comps[1]) < 1e-9, "the components should be at right angles (dot product 0)"
+assert np.allclose(np.abs(_comps[0]), [0.805, 0.594], atol=0.01), f"PC1 for the marks should point along about (0.80, 0.59), got {np.round(_comps[0], 3)}"
+assert abs(np.var(_Z[:, 0]) - 288.7) < 0.5, f"PC1 should keep a spread of about 288.7, got {np.var(_Z[:, 0]):.1f}. Did you centre the data and take the biggest eigenvalue?"
+assert np.var(_Z[:, 0]) > np.var(_Z[:, 1]), "the first column of Z should have the most spread"
+_line = np.array([[0.0, 0.0], [1.0, 2.0], [2.0, 4.0], [3.0, 6.0]])
+_zl, _cl = pca(_line, 1)
+assert np.allclose(np.abs(_cl[0]), np.array([1, 2]) / np.sqrt(5)), "points on the line y = 2x should give PC1 along (1, 2), normalised"
+```
+
+```python solution
+def pca(X, n):
+    Xc = X - X.mean(axis=0)
+    cov = Xc.T @ Xc / len(X)
+    values, vectors = np.linalg.eigh(cov)
+    order = np.argsort(values)[::-1]
+    components = vectors[:, order[:n]].T
+    return Xc @ components.T, components
+```
+
+<DeepDive title="Signs, scaling and SVD">
+A component's sign is arbitrary: if $d$ is the direction of most spread, so is $-d$. Different libraries, or the same one on a different machine, can return either, so a PCA map can come out mirrored.
+
+Most libraries compute PCA with the **singular value decomposition** of the centred data, $X_c = U S V^\top$, instead of building the covariance matrix. The rows of $V^\top$ are the components and $S^2 / n$ are the spreads. It gives the same answer with better numerical accuracy. PCA goes back to Karl Pearson (1901) and Harold Hotelling (1933).
+</DeepDive>
+
+---
+
+## Six features, one *map*
+
+Back to the songs. Their features use very different units: tempo is around 100, energy is between 0 and 1. Left alone, tempo would dominate the spread only because its numbers are bigger. So first rescale every feature to a mean of 0 and a spread of 1, as for k-means in the last lesson. Then run PCA.
+
+<PCAMap />
+
+Switch between the views, then press **Colour by genre**. The genres were never shown to PCA: they're only there so you can check the map. With tempo and energy, dance and rock overlap. On the PCA map, built from all six features, the four genres sit apart, and two numbers keep 85% of the spread.
+
+```python run title="Your PCA on the songs"
+scaled = (songs - songs.mean(axis=0)) / songs.std(axis=0)
+Z, comps = pca(scaled, 2)
+kept = Z.var(axis=0) / scaled.var(axis=0).sum()
+print(f"PC1 keeps {kept[0]:.0%}, PC2 keeps {kept[1]:.0%}: {kept.sum():.0%} in total\n")
+print("feature        PC1    PC2")
+for name, w1, w2 in zip(FEATURES, comps[0], comps[1]):
+    print(f"{name:<13} {w1:+.2f}  {w2:+.2f}")
+
+for g in range(4):
+    plt.scatter(Z[genre == g, 0], Z[genre == g, 1], label=GENRES[g], s=25)
+plt.xlabel("PC1")
+plt.ylabel("PC2")
+plt.legend()
+plt.show()
+```
+
+The weights say what each component means. PC1 gives acousticness one sign and the other five features the opposite sign: it runs from loud, fast and energetic to quiet and acoustic. Call it intensity. PC2 sets tempo against danceability and mood: it's what separates fast rock from danceable dance and hip-hop. Your weights or your map may have the opposite signs to someone else's. A component's sign is arbitrary.
+
+<Quiz
+  question="Why rescale the song features before running PCA?"
+  options={["PCA only works on numbers between 0 and 1", "Otherwise tempo, measured in bigger numbers, would take up most of the spread and dominate PC1", "Rescaling removes the songs that don't fit any genre"]}
+  answer={1}
+  feedback={["PCA works on any numbers. The issue is that bigger numbers mean bigger spread.", null, "Rescaling keeps every song. It changes the units, not the data points."]}
+  explain="PCA hunts for spread, and spread depends on units. Tempo varies by tens of beats per minute while energy varies by tenths, so unscaled PCA would mostly find tempo. Rescaling puts every feature on an equal footing."
+/>
+
+<DeepDive title="When straight lines aren't enough">
+PCA can only rotate and drop directions, so it finds flat structure. If the data lies on a curved sheet, like a rolled-up carpet, PCA flattens it badly. Methods such as **t-SNE** (van der Maaten and Hinton, 2008) and **UMAP** (McInnes et al., 2018) build maps that keep each point's nearest neighbours nearby instead. They make striking pictures of high-dimensional data, but distances between far-apart clusters on those maps mean little. A classic use of PCA itself is **eigenfaces** (Turk and Pentland, 1991): face photos described by a few dozen components instead of thousands of pixels.
+</DeepDive>
+
+---
+
+## The *recap*
+
+<Recap>
+
+- **Spread** (variance) is where the information is: a feature that never changes tells you nothing.
+- **Projecting** onto a direction turns each example into one number. Some directions keep much more spread than others.
+- **PC1** is the direction of most spread. Each later component is at right angles to the earlier ones and keeps the most of what's left.
+- Keeping the first two components gives a **2D map** of data with any number of features. Rescale features first if their units differ.
+- In NumPy: centre, covariance, `np.linalg.eigh`, sort, project.
+
+</Recap>
+
+Next: the project. Every pixel is a point in colour space, and k-means will find an image's palette.

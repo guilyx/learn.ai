@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { ACTS, ALL_LESSONS, CHAPTERS } from "@/content/curriculum";
+import { ACT_ORDER, ACTS, ALL_LESSONS, CHAPTERS, type Act } from "@/content/curriculum";
+import { OUTCOMES } from "@/components/showcase/outcomes";
+import { OutcomeCard } from "@/components/showcase/OutcomeCard";
 import { HeroNet } from "@/components/home/HeroNet";
 import { LevelPicker } from "@/components/journey/LevelPicker";
 import { C } from "@/lib/palette";
@@ -54,6 +56,18 @@ const METHOD = [
   },
 ];
 
+/** The project each act shows off on the landing page (first one that's ready). */
+const FEATURED: Record<Act, string[]> = {
+  1: ["unsupervised", "trees", "learning-from-examples"],
+  2: ["neural-networks", "backpropagation"],
+  3: ["cnn", "graphs", "vision"],
+  4: ["deep-rl", "reinforcement-learning"],
+  5: ["language-models", "embeddings", "attention"],
+};
+
+/** "A handwriting reader" → "a handwriting reader". */
+const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+
 export default function Home() {
   return (
     <main>
@@ -70,8 +84,9 @@ export default function Home() {
               Understand AI by <span className="display text-signal italic">seeing</span> it.
             </h1>
             <p className="mt-6 max-w-lg text-lg leading-relaxed text-ink-2 sm:text-xl">
-              A hands-on journey from &ldquo;what even is a model?&rdquo; to how ChatGPT works. Every idea is
-              something you can poke. Every chapter ends with something you build.
+              From &ldquo;what even is a model?&rdquo; to a network that reads handwriting, an agent that teaches
+              itself, and how ChatGPT works. Every idea is something you can poke. Every chapter ends with
+              something you build.
             </p>
             <div className="mt-9 flex flex-wrap items-center gap-3">
               <Link
@@ -97,7 +112,7 @@ export default function Home() {
               </div>
             </div>
             <p className="mt-3 text-center text-sm text-ink-3">
-              A real neural network, learning right now in your browser. You&apos;ll build one in chapter 5.
+              A real neural network, learning right now in your browser. You&apos;ll build one in chapter 7.
             </p>
           </div>
         </div>
@@ -139,43 +154,72 @@ export default function Home() {
         </div>
       </section>
 
-      {/* ── curriculum ── */}
+      {/* ── the story: five acts, each with a finished project to play with ── */}
       <section className="mx-auto max-w-6xl px-5 pt-28 sm:px-8">
-        <div className="mb-10 flex flex-wrap items-end justify-between gap-4">
+        <div className="mb-12 flex flex-wrap items-end justify-between gap-4">
           <div className="max-w-2xl">
-            <p className="text-xs font-semibold tracking-[0.2em] text-ink-3 uppercase">The journey</p>
+            <p className="text-xs font-semibold tracking-[0.2em] text-ink-3 uppercase">The story</p>
             <h2 className="mt-3 text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
-              Three acts, <span className="display text-signal italic">one</span> story.
+              Five acts, <span className="display text-signal italic">one</span> story.
             </h2>
+            <p className="mt-3 text-lg text-ink-2">
+              Machine learning, neural networks, CNNs and graph networks, reinforcement learning, then language. Each
+              act ends with things you&apos;ve built. Here they are, finished. Try them.
+            </p>
           </div>
-          <Link href="/learn" className="text-sm font-medium text-ink-2 transition hover:text-ink">
-            See the full map →
+          <Link href="/showcase" className="text-sm font-medium text-ink-2 transition hover:text-ink">
+            All {CHAPTERS.length} projects →
           </Link>
         </div>
-        <div className="grid gap-3 lg:grid-cols-3">
-          {([1, 2, 3] as const).map((act) => (
-            <div key={act} className="card p-6">
-              <p className="font-mono text-xs text-ink-3">ACT {["I", "II", "III"][act - 1]}</p>
-              <p className="mt-2 text-xl font-semibold tracking-tight text-ink">{ACTS[act].title}</p>
-              <p className="mt-1 text-sm text-ink-3">{ACTS[act].summary}</p>
-              <ol className="mt-6 space-y-1">
-                {CHAPTERS.filter((c) => c.act === act).map((c) => (
-                  <li key={c.slug}>
-                    <Link
-                      href={`/learn/${c.slug}`}
-                      className="group -mx-2 flex items-baseline gap-3 rounded-xl px-2 py-2 transition hover:bg-surface-2"
-                    >
-                      <span className="font-mono text-xs text-ink-3">{String(c.number).padStart(2, "0")}</span>
-                      <span className="min-w-0">
-                        <span className="block font-medium text-ink-2 group-hover:text-ink">{c.title}</span>
-                        <span className="block truncate text-xs text-ink-3">★ {c.lessons[c.lessons.length - 1].title.replace("Project: ", "")}</span>
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ol>
-            </div>
-          ))}
+        <div className="space-y-20">
+          {ACT_ORDER.map((act, i) => {
+            const a = ACTS[act];
+            const chapters = CHAPTERS.filter((c) => c.act === act);
+            const slug = FEATURED[act].find((s) => OUTCOMES[s]);
+            const featured = slug ? CHAPTERS.find((c) => c.slug === slug) : undefined;
+            const outcome = slug ? OUTCOMES[slug] : null;
+            return (
+              <div key={act} className="grid items-center gap-8 lg:grid-cols-2 lg:gap-14">
+                <div className={i % 2 ? "lg:order-2" : undefined}>
+                  <p className="font-mono text-xs text-ink-3">
+                    ACT {a.roman} · {a.field.toUpperCase()}
+                  </p>
+                  <h3 className="mt-2 text-3xl font-semibold tracking-tight text-ink">{a.title}</h3>
+                  <p className="mt-3 text-[17px] leading-relaxed text-ink-2">{a.story}</p>
+                  <ol className="mt-6 space-y-1">
+                    {chapters.map((c) => (
+                      <li key={c.slug}>
+                        <Link
+                          href={`/learn/${c.slug}`}
+                          className="group -mx-2 flex items-baseline gap-3 rounded-xl px-2 py-1.5 transition hover:bg-surface-2"
+                        >
+                          <span className="font-mono text-xs text-ink-3">{String(c.number).padStart(2, "0")}</span>
+                          <span className="min-w-0">
+                            <span className="font-medium text-ink-2 group-hover:text-ink">{c.title}</span>
+                            {OUTCOMES[c.slug] && <span className="text-sm text-ink-3"> · builds {lower(OUTCOMES[c.slug]!.build)}</span>}
+                          </span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+                <div className={i % 2 ? "lg:order-1" : undefined}>
+                  {featured && outcome ? (
+                    <OutcomeCard
+                      size="lg"
+                      info={{
+                        chapter: featured.slug,
+                        number: featured.number,
+                        field: a.field,
+                        project: featured.lessons.at(-1)!.title.replace(/^Project:\s*/, ""),
+                        outcome,
+                      }}
+                    />
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
         </div>
       </section>
 

@@ -1,0 +1,513 @@
+## Project: Balance the *pole*
+
+<Brief
+  goal="Write cart-pole physics in NumPy, then train a one-neuron policy with REINFORCE until it keeps the pole up for the full 500 steps."
+  time="35 min"
+  skills={["NumPy", "Physics simulation", "Logistic policy", "Discounted returns", "REINFORCE with a baseline"]}
+>
+
+A pole stands on a cart that rolls along a 4.8-metre track. Fifty times a second, your agent pushes the cart left or right. It earns 1 point for every step the pole stays up, up to 500 steps (10 seconds). You'll build the world first, then an agent that learns to balance the pole from nothing but that score.
+
+</Brief>
+
+The code cells share memory, like a notebook. Run them in order. The training cells take a few seconds each.
+
+```python setup
+import numpy as np
+import matplotlib.pyplot as plt
+
+GRAVITY = 9.8                    # m/s²
+CART_MASS = 1.0                  # kg
+POLE_MASS = 0.1                  # kg
+HALF_LENGTH = 0.5                # m (the pole is 1 m long)
+FORCE = 10.0                     # N, each push
+DT = 0.02                        # s per step
+ANGLE_LIMIT = 12 * np.pi / 180   # the pole has fallen past 12°
+X_LIMIT = 2.4                    # m, the ends of the track
+MAX_STEPS = 500                  # an episode lasts at most 10 seconds
+
+def sigmoid(z):
+    return 1 / (1 + np.exp(-np.clip(z, -30, 30)))
+
+def play(w, n, rng):
+    """Run n carts side by side with the policy w until all have fallen, or MAX_STEPS."""
+    state = rng.uniform(-0.05, 0.05, (n, 4))
+    up = np.ones(n)
+    states, actions, rewards = [], [], []
+    for t in range(MAX_STEPS):
+        p = prob_right(w, state)
+        action = (rng.random(n) < p).astype(float)
+        states.append(state)
+        actions.append(action)
+        rewards.append(up)
+        state = step(state, action)
+        up = up * ~fallen(state)
+        if not up.any():
+            break
+    return np.array(states), np.array(actions), np.array(rewards)
+```
+
+---
+
+<Milestone n={1} title="Write the physics" />
+
+The world is described by four numbers, the **state**:
+
+| Name | Meaning | Unit |
+| --- | --- | --- |
+| `x` | where the cart is (0 is the middle of the track) | m |
+| `x_dot` | how fast the cart is moving | m/s |
+| `angle` | how far the pole leans (positive means leaning right) | radians |
+| `angle_dot` | how fast the pole is tipping, its **spin** | radians/s |
+
+The constants are already set: `GRAVITY`, `CART_MASS`, `POLE_MASS`, `HALF_LENGTH`, `FORCE`, `DT`. These are the standard values from Barto, Sutton and Anderson (1983), and the same ones every cart-pole benchmark uses.
+
+Each step, the push $F$ is $+10$ N (right) or $-10$ N (left). With $M$ the total mass and $\ell$ the half-length, the accelerations are:
+
+$$
+h = \frac{F + m_\text{pole}\,\ell\,\dot\theta^2 \sin\theta}{M}, \qquad
+\ddot\theta = \frac{g\sin\theta - h\cos\theta}{\ell\left(\frac{4}{3} - \frac{m_\text{pole}\cos^2\theta}{M}\right)}, \qquad
+\ddot x = h - \frac{m_\text{pole}\,\ell\,\ddot\theta\cos\theta}{M}
+$$
+
+In words: gravity tips the pole further the more it leans, and pushing the cart under the pole tips it back. Then move time forward by `DT`, using the old speeds to update the positions:
+
+$$
+x \leftarrow x + \Delta t\,\dot x, \quad \dot x \leftarrow \dot x + \Delta t\,\ddot x, \quad \theta \leftarrow \theta + \Delta t\,\dot\theta, \quad \dot\theta \leftarrow \dot\theta + \Delta t\,\ddot\theta
+$$
+
+Write it so it works for one cart (a state of shape `(4,)`) or many at once (shape `(n, 4)`). The first lines do the unpacking for you: `state.T` turns an `(n, 4)` array into four rows of `n` numbers, and leaves a single state as it is.
+
+```python exercise title="step(state, action)" hint="h = (force + POLE_MASS * HALF_LENGTH * angle_dot**2 * np.sin(angle)) / total. Then angle_acc from h, x_acc from angle_acc. Return np.stack([x + DT * x_dot, x_dot + DT * x_acc, angle + DT * angle_dot, angle_dot + DT * angle_acc], axis=-1)."
+def step(state, action):
+    # state: [x, x_dot, angle, angle_dot], or an (n, 4) array of carts
+    # action: 0 (push left) or 1 (push right), or an array of n actions
+    x, x_dot, angle, angle_dot = state.T
+    force = FORCE * (2 * action - 1)          # -10 N or +10 N
+    total = CART_MASS + POLE_MASS
+    # h = ...
+    # angle_acc = ...
+    # x_acc = ...
+    # return np.stack([new x, new x_dot, new angle, new angle_dot], axis=-1)
+    ...
+```
+
+```python tests
+def _ref(s, a):
+    x, xd, th, thd = s.T
+    F = 10.0 * (2 * a - 1)
+    thdd = (9.8 * np.sin(th) + np.cos(th) * (-F - 0.05 * thd ** 2 * np.sin(th)) / 1.1) / (0.5 * (4 / 3 - 0.1 * np.cos(th) ** 2 / 1.1))
+    xdd = (F + 0.05 * (thd ** 2 * np.sin(th) - thdd * np.cos(th))) / 1.1
+    return np.stack([x + 0.02 * xd, xd + 0.02 * xdd, th + 0.02 * thd, thd + 0.02 * thdd], axis=-1)
+
+_s = np.array([0.1, -0.2, 0.05, 0.3])
+_out = step(_s, 1)
+assert np.shape(_out) == (4,), f"one state in should give one state out, shape (4,), got {np.shape(_out)}"
+assert np.isclose(_out[0], 0.1 + 0.02 * -0.2), "the new x should use the old speed: x + DT * x_dot"
+assert np.isclose(_out[2], 0.05 + 0.02 * 0.3), "the new angle should use the old spin: angle + DT * angle_dot"
+assert np.allclose(_out, _ref(_s, 1)), f"for state {_s.tolist()} pushing right, expected {np.round(_ref(_s, 1), 5).tolist()}, got {np.round(_out, 5).tolist()}. Check h, angle_acc and x_acc."
+assert np.allclose(step(_s, 0), _ref(_s, 0)), "pushing left (action 0) gives the wrong result. The force should be -10 N."
+assert step(np.zeros(4), 1)[1] > 0, "pushing right should speed the cart up to the right"
+assert step(np.zeros(4), 1)[3] < 0, "pushing the cart right should tip the pole to the left (its spin goes negative)"
+_many = np.array([[0.0, 0.0, 0.1, 0.0], [0.5, 1.0, -0.1, 0.5], [-1.0, -0.5, 0.0, -1.0]])
+_acts = np.array([0.0, 1.0, 1.0])
+assert np.shape(step(_many, _acts)) == (3, 4), f"3 carts in should give shape (3, 4) out, got {np.shape(step(_many, _acts))}. Did you use axis=-1 in np.stack?"
+assert np.allclose(step(_many, _acts), _ref(_many, _acts)), "one cart works but several at once don't. Use NumPy functions (np.sin, np.cos) rather than math."
+```
+
+```python solution
+def step(state, action):
+    x, x_dot, angle, angle_dot = state.T
+    force = FORCE * (2 * action - 1)
+    total = CART_MASS + POLE_MASS
+    h = (force + POLE_MASS * HALF_LENGTH * angle_dot**2 * np.sin(angle)) / total
+    angle_acc = (GRAVITY * np.sin(angle) - h * np.cos(angle)) / (HALF_LENGTH * (4 / 3 - POLE_MASS * np.cos(angle) ** 2 / total))
+    x_acc = h - POLE_MASS * HALF_LENGTH * angle_acc * np.cos(angle) / total
+    return np.stack([x + DT * x_dot, x_dot + DT * x_acc, angle + DT * angle_dot, angle_dot + DT * angle_acc], axis=-1)
+```
+
+```python run title="Leave the pole alone"
+state = np.array([0.0, 0.0, 0.01, 0.0])   # leaning 0.6° to the right
+for t in range(1, 61):
+    state = step(state, 0.5)               # action 0.5 gives a force of 0: no push at all
+    if t % 10 == 0:
+        print(f"after {t * DT:.1f} s: pole at {np.degrees(state[2]):5.1f}°")
+```
+
+The real task has no "do nothing" action, but `step` with 0.5 gives a force of zero, so you can watch gravity on its own. A pole that starts almost upright is past 12° in under a second. That's why the agent has to act fifty times a second.
+
+---
+
+<Milestone n={2} title="Count the steps" />
+
+An episode ends when the pole leans more than 12° or the cart leaves the track. Write `fallen`, then the agent–environment loop from chapter 12: look at the state, choose an action, step the world, repeat.
+
+```python exercise title="fallen(state) and run_episode(choose, rng)" hint="In fallen: x, _, angle, _ = state.T, then (np.abs(x) > X_LIMIT) | (np.abs(angle) > ANGLE_LIMIT). In run_episode: state = rng.uniform(-0.05, 0.05, 4), then loop t from 1 to MAX_STEPS and return t as soon as fallen(state)."
+def fallen(state):
+    # True when |x| > X_LIMIT or |angle| > ANGLE_LIMIT
+    # unpack with state.T, as in step, so it works for many carts too
+    ...
+
+def run_episode(choose, rng):
+    # start with all four numbers random between -0.05 and 0.05
+    # each step: action = choose(state, rng), then state = step(state, action)
+    # return how many steps were taken when the pole had fallen, or MAX_STEPS
+    ...
+```
+
+```python tests
+assert not fallen(np.zeros(4)), "an upright cart in the middle hasn't fallen"
+assert fallen(np.array([0.0, 0.0, 0.25, 0.0])), "a pole leaning 0.25 radians (14°) has fallen"
+assert fallen(np.array([0.0, 0.0, -0.25, 0.0])), "leaning 14° to the left counts too: use np.abs"
+assert fallen(np.array([2.5, 0.0, 0.0, 0.0])), "a cart past 2.4 m has left the track"
+assert not fallen(np.array([2.3, 3.0, 0.2, 3.0])), "fast but still inside the limits: not fallen yet"
+assert list(fallen(np.array([[0.0, 0, 0, 0], [0.0, 0, -0.3, 0]]))) == [False, True], "fallen should work on many carts at once and return one answer per cart"
+_rng = np.random.default_rng(0)
+_start = _rng.uniform(-0.05, 0.05, 4)
+_s, _n = _start, 0
+while True:
+    _n += 1
+    _s = step(_s, 1)
+    if fallen(_s):
+        break
+assert run_episode(lambda s, rng: 1, np.random.default_rng(0)) == _n, f"always pushing right from this start should fall after {_n} steps. Did you start with rng.uniform(-0.05, 0.05, 4) and count the step that tipped it over?"
+assert run_episode(lambda s, rng: int(s[2] + 0.5 * s[3] > 0), np.random.default_rng(1)) == MAX_STEPS, "an episode that never falls should stop at MAX_STEPS"
+```
+
+```python solution
+def fallen(state):
+    x, _, angle, _ = state.T
+    return (np.abs(x) > X_LIMIT) | (np.abs(angle) > ANGLE_LIMIT)
+
+def run_episode(choose, rng):
+    state = rng.uniform(-0.05, 0.05, 4)
+    for t in range(1, MAX_STEPS + 1):
+        state = step(state, choose(state, rng))
+        if fallen(state):
+            return t
+    return MAX_STEPS
+```
+
+Now the baseline every agent has to beat: pushing at random.
+
+```python run title="How long does random pushing last?"
+def random_choice(state, rng):
+    return rng.integers(2)
+
+rng = np.random.default_rng(1)
+lengths = [run_episode(random_choice, rng) for _ in range(100)]
+print(f"random pushing: {np.mean(lengths):.1f} steps on average (best {max(lengths)}, worst {min(lengths)})")
+```
+
+About 21 steps, under half a second. Your agent will need to do more than 20 times better.
+
+---
+
+<Milestone n={3} title="A one-neuron policy" />
+
+The policy is the logistic model from chapter 4, with the state as its features. It multiplies the four numbers by four weights, adds them up, and squashes the total into a probability of pushing right:
+
+$$
+p_\text{right} = \sigma(w_1 x + w_2 \dot x + w_3 \theta + w_4 \dot\theta) = \sigma(\mathbf{w} \cdot \mathbf{s})
+$$
+
+It's a neural network with one neuron. With all four weights at zero, every probability is 0.5: a coin flip.
+
+```python exercise title="prob_right(w, states)" hint="states @ w gives the weighted sum: one number for one state, or n numbers for an (n, 4) array. Pass it through sigmoid (already defined)."
+def prob_right(w, states):
+    # w: 4 weights. states: shape (4,) or (n, 4).
+    # return the probability of pushing right, one per state
+    ...
+```
+
+```python tests
+assert np.isclose(prob_right(np.zeros(4), np.array([0.1, 0.2, 0.3, 0.4])), 0.5), "with all weights at zero the policy should be a coin flip: 0.5"
+assert np.isclose(prob_right(np.array([0, 0, 10.0, 0]), np.array([0, 0, 0.1, 0])), 1 / (1 + np.exp(-1))), "w = [0, 0, 10, 0] and an angle of 0.1 give a score of 1, so p should be σ(1) ≈ 0.731"
+_p = prob_right(np.array([1.0, 2.0, 3.0, 4.0]), np.ones((5, 4)))
+assert np.shape(_p) == (5,), f"5 states in should give 5 probabilities, got shape {np.shape(_p)}"
+assert np.allclose(_p, 1 / (1 + np.exp(-10))), "each score should be the weighted sum 1 + 2 + 3 + 4 = 10"
+```
+
+```python solution
+def prob_right(w, states):
+    return sigmoid(states @ w)
+```
+
+The setup includes `play(w, n, rng)`, which runs `n` carts side by side with your `step`, `fallen` and `prob_right`. Before any learning, try three sets of weights chosen by hand:
+
+```python run title="Weights by hand"
+rng = np.random.default_rng(2)
+for w_try in [[0, 0, 0, 0], [0, 0, 50, 0], [0, 0, -50, 0]]:
+    states, actions, rewards = play(np.array(w_try, dtype=float), 100, rng)
+    print(f"w = {w_try}: {rewards.sum(axis=0).mean():5.1f} steps on average")
+```
+
+A big positive weight on the angle means "push towards the lean", and it doubles the score to about 47 steps. The opposite rule tips the pole over faster than random. Neither comes close to 500. Rather than guessing, let the rewards choose the weights.
+
+---
+
+<Milestone n={4} title="Returns, for many carts at once" />
+
+Training plays 10 carts at a time. `play` returns three arrays, with time down the rows and one column per cart:
+
+- `states`: shape `(T, 10, 4)`
+- `actions`: shape `(T, 10)`, 1 for a push right
+- `rewards`: shape `(T, 10)`, 1 while that cart's pole is up and 0 after it has fallen
+
+Each action should be judged by the discounted **return** that followed it, as in chapter 12 and the last lesson:
+
+$$
+G_t = r_t + \gamma\, r_{t+1} + \gamma^2 r_{t+2} + \dots = r_t + \gamma\, G_{t+1}
+$$
+
+Work backwards from the last step. Written with NumPy rows, the same loop handles one cart or ten.
+
+```python exercise title="returns_to_go(rewards, gamma)" hint="G = np.zeros_like(rewards); running = 0. Loop t over reversed(range(len(rewards))): running = rewards[t] + gamma * running, then G[t] = running."
+def returns_to_go(rewards, gamma=0.99):
+    # rewards: shape (T,) for one cart or (T, n) for n carts
+    # return G, the same shape, with G[t] = rewards[t] + gamma * G[t + 1]
+    ...
+```
+
+```python tests
+assert np.allclose(returns_to_go(np.array([1.0, 1.0, 1.0]), 0.5), [1.75, 1.5, 1.0]), "with rewards [1, 1, 1] and gamma 0.5 the returns are [1 + 0.5 + 0.25, 1 + 0.5, 1] = [1.75, 1.5, 1]"
+assert np.allclose(returns_to_go(np.array([0.0, 0.0, 10.0]), 0.9), [8.1, 9.0, 10.0]), "a reward of 10 at the end is worth 10, 9 and 8.1 looking back from each step"
+_R = np.array([[1.0, 1.0], [1.0, 1.0], [1.0, 0.0]])
+_G = returns_to_go(_R, 0.5)
+assert np.shape(_G) == (3, 2), f"rewards of shape (3, 2) should give returns of shape (3, 2), got {np.shape(_G)}"
+assert np.allclose(_G, [[1.75, 1.5], [1.5, 1.0], [1.0, 0.0]]), "each column (each cart) should get its own returns. Make sure you work along the time axis, rows first."
+assert np.isclose(returns_to_go(np.ones(500))[0], (1 - 0.99 ** 500) / 0.01), "with the default gamma = 0.99, 500 rewards of 1 should be worth about 99.3 from the start"
+```
+
+```python solution
+def returns_to_go(rewards, gamma=0.99):
+    G = np.zeros_like(rewards)
+    running = 0
+    for t in reversed(range(len(rewards))):
+        running = rewards[t] + gamma * running
+        G[t] = running
+    return G
+```
+
+With $\gamma = 0.99$, a reward 100 steps away still counts for about a third ($0.99^{100} \approx 0.37$). The agent cares about the next two seconds or so.
+
+---
+
+<Milestone n={5} title="The REINFORCE update" />
+
+Now the learning rule from the last lesson. For every step of every cart:
+
+1. **Advantage.** Take the return $G$ and subtract a **baseline**: the average return of all 10 carts at that same step (a cart that has already fallen counts as 0). A positive advantage means "this cart did better than the others from here on". Multiply by `rewards` so steps after a cart has fallen count for nothing.
+2. **Push.** For the logistic policy, the gradient of $\log \pi(a \mid s)$ is $(a - p)\,\mathbf{s}$. Multiply it by the advantage.
+3. **Step.** Add up the pushes over all steps and carts, divide by the number of carts, and move the weights that way by a learning rate.
+
+$$
+\mathbf{w} \leftarrow \mathbf{w} + \frac{\alpha}{n} \sum_{t,\,i} \big(G_{t,i} - b_t\big)\,\big(a_{t,i} - p_{t,i}\big)\,\mathbf{s}_{t,i}
+$$
+
+```python exercise title="reinforce_update(w, states, actions, rewards)" hint="G = returns_to_go(rewards, gamma). advantage = (G - G.mean(axis=1, keepdims=True)) * rewards. p = prob_right(w, states). push = advantage * (actions - p). grad = (push[:, :, None] * states).sum(axis=(0, 1)) / n. Return w + lr * grad."
+def reinforce_update(w, states, actions, rewards, lr=0.03, gamma=0.99):
+    # states (T, n, 4), actions (T, n), rewards (T, n), as returned by play()
+    n = states.shape[1]
+    # 1. G: returns that followed each step, then the advantage (subtract each row's mean, times rewards)
+    # 2. p = prob_right(w, states); push = advantage * (actions - p)
+    # 3. grad: push times each state, summed over steps and carts, divided by n
+    # return the new weights: w + lr * grad
+    ...
+```
+
+```python tests
+_S = np.array([[[0.0, 0.0, 0.1, 0.0], [0.0, 0.0, 0.1, 0.0]],
+               [[0.0, 0.0, 0.2, 0.0], [0.0, 0.0, 0.0, 0.0]]])
+_A = np.array([[1.0, 0.0], [1.0, 0.0]])
+_Rw = np.array([[1.0, 1.0], [1.0, 0.0]])
+_w0 = np.zeros(4)
+_w1 = reinforce_update(_w0, _S, _A, _Rw, lr=1.0, gamma=0.5)
+assert np.shape(_w1) == (4,), f"the update should return 4 weights, got shape {np.shape(_w1)}"
+assert np.allclose(_w0, 0), "don't change w in place: return a new array (w + lr * grad)"
+assert np.allclose(_w1, [0, 0, 0.0375, 0]), f"in this tiny example the cart that pushed right lasted longer, so the angle weight should rise to 0.0375. Got {np.round(_w1, 4).tolist()}. Check the baseline (mean over carts, axis=1) and the division by n."
+_w2 = reinforce_update(np.array([0.0, 0.0, 5.0, 0.0]), _S, _A, _Rw, lr=1.0, gamma=0.5)
+assert _w2[2] > 5.0 and np.allclose(_w2[[0, 1, 3]], 0), "starting from other weights, the angle weight should still go up"
+_same = np.ones((3, 2))
+assert np.allclose(reinforce_update(np.zeros(4), np.ones((3, 2, 4)), np.array([[1.0, 0], [0, 1], [1, 1]]), _same), 0), "when every cart lasts equally long, every advantage is 0 and the weights shouldn't move"
+```
+
+```python solution
+def reinforce_update(w, states, actions, rewards, lr=0.03, gamma=0.99):
+    n = states.shape[1]
+    G = returns_to_go(rewards, gamma)
+    advantage = (G - G.mean(axis=1, keepdims=True)) * rewards
+    p = prob_right(w, states)
+    push = advantage * (actions - p)
+    grad = (push[:, :, None] * states).sum(axis=(0, 1)) / n
+    return w + lr * grad
+```
+
+The last test shows a nice property of this baseline: once every cart reaches 500 steps, all advantages are zero and learning stops by itself.
+
+---
+
+<Milestone n={6} title="Train it" />
+
+Each **round**: play 10 episodes with the current weights, record how long they lasted, update. Here is what `play` does, so nothing is hidden:
+
+```python
+def play(w, n, rng):
+    state = rng.uniform(-0.05, 0.05, (n, 4))   # n random starts
+    up = np.ones(n)                             # 1 while a pole is up
+    states, actions, rewards = [], [], []
+    for t in range(MAX_STEPS):
+        p = prob_right(w, state)
+        action = (rng.random(n) < p).astype(float)   # 1 with probability p
+        states.append(state)
+        actions.append(action)
+        rewards.append(up)
+        state = step(state, action)
+        up = up * ~fallen(state)                # once fallen, stays 0
+        if not up.any():
+            break
+    return np.array(states), np.array(actions), np.array(rewards)
+```
+
+Notice the policy *samples* its actions. That's how it explores: early on, every push is a coin flip.
+
+```python run title="The first 40 rounds"
+rng = np.random.default_rng(0)
+w = np.zeros(4)            # a coin flip in every state
+history = []               # average steps balanced in each round
+weights = [w.copy()]
+
+for _ in range(40):
+    states, actions, rewards = play(w, 10, rng)
+    history.append(rewards.sum(axis=0).mean())
+    w = reinforce_update(w, states, actions, rewards)
+    weights.append(w.copy())
+
+print(f"round 1: {history[0]:.0f} steps on average")
+print(f"round {len(history)}: {history[-1]:.0f} steps on average")
+print("weights:", np.round(w, 2))
+```
+
+From about 20 steps to near 500 in 400 episodes. The policy is still a little shaky, so keep going. Rounds take longer now, because the episodes do.
+
+```python run title="30 more rounds"
+for _ in range(30):
+    states, actions, rewards = play(w, 10, rng)
+    history.append(rewards.sum(axis=0).mean())
+    w = reinforce_update(w, states, actions, rewards)
+    weights.append(w.copy())
+
+print(f"round {len(history)}: {history[-1]:.0f} steps on average")
+print("weights:", np.round(w, 2))
+```
+
+```python run title="The last 30 rounds, and the learning curve"
+for _ in range(30):
+    states, actions, rewards = play(w, 10, rng)
+    history.append(rewards.sum(axis=0).mean())
+    w = reinforce_update(w, states, actions, rewards)
+    weights.append(w.copy())
+
+print(f"round {len(history)}: {history[-1]:.0f} steps on average")
+print("weights:", np.round(w, 2))
+
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9, 3.4))
+ax1.plot(history)
+ax1.set_xlabel("round (10 episodes each)")
+ax1.set_ylabel("steps balanced")
+for i, name in enumerate(["position", "velocity", "angle", "spin"]):
+    ax2.plot([wt[i] for wt in weights], label=name)
+ax2.set_xlabel("round")
+ax2.set_ylabel("weight")
+ax2.legend()
+plt.tight_layout()
+plt.show()
+```
+
+The curve is noisy on the way up: a lucky or unlucky round can push the weights the wrong way for a while. That's normal for policy gradients. Near the end, most rounds last the full 500 steps. When all 10 episodes in a round do, every advantage is zero and the weights don't move at all.
+
+Look at the weights. The biggest are on the angle and the spin: push towards the lean, and push harder if the pole is already tipping that way. Nobody told the agent this.
+
+<Callout kind="tip">
+If your curve stalls well below 500, run the cell again for 30 more rounds. Policy gradients sometimes need a few more tries to recover from a bad update.
+</Callout>
+
+---
+
+<Milestone n={7} title="Test it" />
+
+Training scores came from the same episodes that shaped the weights. For an honest score, play fresh episodes with a new random generator.
+
+```python exercise title="test_policy(w, runs, seed)" hint="states, actions, rewards = play(w, runs, np.random.default_rng(seed)). Each cart's total is rewards.sum(axis=0)."
+def test_policy(w, runs=100, seed=1):
+    # play `runs` new episodes with np.random.default_rng(seed)
+    # return the number of steps each one lasted (an array of length runs)
+    ...
+```
+
+```python tests
+_r = test_policy(np.zeros(4), 200, seed=5)
+assert np.shape(_r) == (200,), f"200 runs should give 200 lengths, got shape {np.shape(_r)}"
+assert 15 < np.mean(_r) < 30, f"all-zero weights are a random policy and should last about 22 steps on average, got {np.mean(_r):.1f}"
+assert np.array_equal(test_policy(np.zeros(4), 20, seed=3), test_policy(np.zeros(4), 20, seed=3)), "the same seed should give the same results"
+assert np.mean(test_policy(w)) > 100, f"your trained weights last only {np.mean(test_policy(w)):.0f} steps on average. Run the last training cell again to train for longer."
+```
+
+```python solution
+def test_policy(w, runs=100, seed=1):
+    states, actions, rewards = play(w, runs, np.random.default_rng(seed))
+    return rewards.sum(axis=0)
+```
+
+```python run title="Trained versus random"
+trained = test_policy(w)
+random_runs = test_policy(np.zeros(4))
+print(f"random policy:  {random_runs.mean():5.1f} steps on average, best {random_runs.max():.0f}")
+print(f"trained policy: {trained.mean():5.1f} steps on average, {np.sum(trained == MAX_STEPS)} of 100 runs reached {MAX_STEPS}")
+
+s_trained, _, _ = play(w, 1, np.random.default_rng(3))
+s_random, _, _ = play(np.zeros(4), 1, np.random.default_rng(3))
+t = np.arange(len(s_trained)) * DT
+plt.plot(t, np.degrees(s_trained[:, 0, 2]), label="trained")
+plt.plot(np.arange(len(s_random)) * DT, np.degrees(s_random[:, 0, 2]), label="random")
+plt.axhline(12, ls="--", c="gray")
+plt.axhline(-12, ls="--", c="gray")
+plt.xlabel("time (s)")
+plt.ylabel("pole angle (°)")
+plt.legend()
+plt.show()
+```
+
+The random policy lasts about 23 steps. The trained one balances for the full 500 steps in all 100 test runs, and the pole stays well inside the 12° limit. It's the same policy you can watch, and nudge, on this chapter's page.
+
+---
+
+## You built a *pole balancer*
+
+From an empty file, you simulated a physical system and trained an agent to control it. Nobody wrote the rule it follows: it came from 1,000 episodes and a score of +1 per step.
+
+<Recap>
+
+- `step` is the world: Newton's laws, moved forward 0.02 seconds at a time.
+- `run_episode` and `play` are the agent–environment loop: look, act, score, repeat.
+- `prob_right` is the policy: one neuron that turns a state into a probability.
+- `returns_to_go` scores each action by what came after it, discounted.
+- `reinforce_update` makes better-than-average actions more likely: REINFORCE with a baseline.
+
+</Recap>
+
+<Callout kind="note">
+Cart-pole is small. A person who knows the physics can write a rule like "push towards the lean, plus half the spin" that also lasts 500 steps. The point is that your agent found its rule from the score alone, and the same algorithm works on problems where nobody can write the rule down.
+</Callout>
+
+<Stretch>
+
+- **Act greedily.** At test time, always take the more likely action instead of sampling. Does anything change?
+- **Nudge it.** Run one cart for 200 steps, add 0.8 to its spin (`state[3] += 0.8`), and see whether the policy recovers. Try bigger nudges.
+- **Go past 500.** Let a test run last 3,000 steps. The cart slowly drifts and runs off the track. Why didn't training fix that? (Hint: look at the position weight, and at how long the training episodes were.)
+- **Take out the baseline.** Use `advantage = G * rewards` and compare the learning curves. You'll need a much smaller learning rate.
+- **Your own rule.** Try `w = [0, 0, 50, 25]` by hand. How close does it get?
+
+</Stretch>
+
+Next chapter: language. Text becomes numbers a network can learn from. The feedback loop you built here comes back in chapter 16, where it tunes a chat assistant.
